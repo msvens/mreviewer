@@ -92,3 +92,29 @@ Seatbelt engine as Claude Code; pinned version). The agent only reads `checks.js
   never fails the review; the draft stays for `mreviewer post`.
 - Drafts are parsed from the review-pr skill's format: keep the skill's step 7 and
   `core/src/post/draft.ts` in step.
+
+## Bootstrap (phase 2, item A)
+
+`mreviewer bootstrap` (`core/src/bootstrap/`) gathers what the bootstrap skill will read, in core and
+under the run lock, into `state/run/<id>/bootstrap/`. It changes nothing else.
+
+- `inventory.json`: every git checkout under `projects_root` (no deeper than 4 levels; not hidden
+  folders, dependency folders or nested repos) with remote, default branch, stack and notable
+  versions from the root manifests, last commit, and your share of commits in the window. Facts
+  only: classifying repos (active, maintained, stale) is the agent's job.
+- `history/<owner>-<repo>/` for repos you own (origin owner = the token's login):
+  `fix-commits.json` from local git (fix and revert commits on the default branch's first-parent
+  line, each linked to the merged PR it followed within 14 days, with the files both touched;
+  merge commits are read by their PR title) and `review-feedback.json` from GitHub (your inline
+  comments, review bodies and PR comments). A failure in one repo is recorded in `history.json`
+  and the rest carry on.
+- mreviewer posts as you, so its own reviews (body starts with `review.post_prefix`) are dropped
+  from the feedback: it must never learn from itself. Other bots posting as you are only flagged
+  (`automated`, a heuristic in `looksAutomated`), for the agent to weigh.
+- The window is 12 months (`--months`), so old conventions (Svelte 4 stores) don't dominate.
+- The bootstrap agent will get `projects_root` as a read-only directory (`readDirs`). For read-only
+  directories, settings deny `.env`, `.env.*`, `*.pem` and `*.key` at any depth, in the sandbox and
+  in the file tools; the lockdown test covers both.
+- Claude Code's sandbox makes every `additionalDirectories` entry writable to shell commands unless
+  `sandbox.filesystem.denyWrite` lists it. Any directory added there that must stay read-only
+  (`config/`, `readDirs`) goes in `denyWrite` too; the lockdown test caught this.

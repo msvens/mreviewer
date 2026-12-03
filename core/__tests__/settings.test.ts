@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	buildAgentSettings,
 	loadAgentPermissions,
+	SECRET_FILE_PATTERNS,
 	SECRET_READ_PATHS
 } from '../src/agent/settings.ts';
 import { AGENT_DIR } from '../src/engine.ts';
@@ -75,6 +76,29 @@ describe('buildAgentSettings', () => {
 
 	it('limits network access to GitHub', () => {
 		expect(settings.sandbox.network.allowedDomains).toEqual(['github.com', 'api.github.com']);
+	});
+
+	it('opens extra directories read-only, without their local secret files', () => {
+		const withRepos = buildAgentSettings({
+			paths,
+			runDir,
+			agentDir,
+			permissions: { allow: [], deny: [] },
+			readDirs: ['/Users/u/projects'],
+			home: '/Users/u'
+		});
+		expect(withRepos.permissions.additionalDirectories).toContain('/Users/u/projects');
+		// Not writable: the sandbox makes additionalDirectories writable unless they are denied.
+		expect(withRepos.sandbox.filesystem.allowWrite).toEqual(['/Users/u/.mreviewer/state']);
+		expect(withRepos.sandbox.filesystem.denyWrite).toContain('/Users/u/projects');
+		expect(withRepos.permissions.deny).toContain('Edit(//Users/u/projects/**)');
+		expect(withRepos.permissions.allow).not.toContain('Edit(//Users/u/projects/**)');
+		for (const pattern of SECRET_FILE_PATTERNS) {
+			expect(withRepos.sandbox.filesystem.denyRead).toContain(`/Users/u/projects/**/${pattern}`);
+			expect(withRepos.permissions.deny).toContain(`Read(//Users/u/projects/**/${pattern})`);
+		}
+		// Without extra directories there are no pattern rules at all.
+		expect(settings.sandbox.filesystem.denyRead.some((p) => p.includes('**'))).toBe(false);
 	});
 });
 

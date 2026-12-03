@@ -1,11 +1,11 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AGENT_DIR } from '../engine.ts';
 import type { InstancePaths } from '../home.ts';
+import { newRunId } from '../run-id.ts';
 import { buildAgentEnv } from './env.ts';
 import { assemblePersona, loadPersonaParts } from './persona.ts';
 import { buildAgentSettings, loadAgentPermissions, protectedRunFiles } from './settings.ts';
@@ -103,8 +103,7 @@ export function buildClaudeArgs(a: ClaudeArgsInput): string[] {
 /** Prepare a run directory under state/run/ and run the agent once. */
 export async function launchAgent(opts: LaunchOptions): Promise<RunOutcome> {
 	const agentDir = opts.agentDir ?? AGENT_DIR;
-	const runId =
-		opts.runId ?? `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
+	const runId = opts.runId ?? newRunId();
 	const runDir = join(opts.paths.state.run, runId);
 	const ghConfigDir = join(runDir, 'gh');
 	const tmpDir = join(runDir, 'tmp');

@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Deps } from '../src/cli.ts';
-import type { PostOutcome, PreparedPost, ReviewOptions, ReviewResult } from '@mreviewer/core';
-import { ConfigError, PostError } from '@mreviewer/core';
+import type {
+	GatherOptions,
+	GatherResult,
+	PostOutcome,
+	PreparedPost,
+	RepoInventory,
+	ReviewOptions,
+	ReviewResult
+} from '@mreviewer/core';
+import { ConfigError, LockBusyError, PostError } from '@mreviewer/core';
 import { run } from '../src/cli.ts';
 
 const capture = () => {
@@ -57,6 +65,9 @@ const noPost: Deps['postDraft'] = async () => {
 const noReview: Deps['reviewPr'] = async () => {
 	throw new Error('unexpected review');
 };
+const noGather: Deps['gatherBootstrap'] = async () => {
+	throw new Error('unexpected bootstrap');
+};
 
 const HEAD = 'a'.repeat(40);
 const prepared = (): PreparedPost => ({
@@ -105,7 +116,8 @@ describe('mreviewer CLI', () => {
 				call = [ref, opts];
 				return result();
 			},
-			postDraft: noPost
+			postDraft: noPost,
+			gatherBootstrap: noGather
 		});
 		expect(code).toBe(0);
 		expect(call).toEqual(['a/b#1', { model: 'm', keepWorktree: true }]);
@@ -121,7 +133,8 @@ describe('mreviewer CLI', () => {
 		const c = capture();
 		const code = await run(['review', 'a/b#1'], c.io, {
 			reviewPr: async () => result({ draftExists: false }),
-			postDraft: noPost
+			postDraft: noPost,
+			gatherBootstrap: noGather
 		});
 		expect(code).toBe(2);
 		expect(c.err.join('\n')).toContain('No draft was written');
@@ -133,7 +146,8 @@ describe('mreviewer CLI', () => {
 			reviewPr: async () => {
 				throw new ConfigError('a/b is not in config.yaml repos');
 			},
-			postDraft: noPost
+			postDraft: noPost,
+			gatherBootstrap: noGather
 		});
 		expect(code).toBe(2);
 		expect(c.err).toEqual(['a/b is not in config.yaml repos']);
@@ -154,6 +168,7 @@ describe('mreviewer post', () => {
 			calls,
 			deps: {
 				reviewPr: noReview,
+				gatherBootstrap: noGather,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
 					return outcome(opts);
@@ -236,5 +251,97 @@ describe('mreviewer post', () => {
 		});
 		expect(await run(['post', 'a/b#1', '--yes'], c.io, d.deps)).toBe(2);
 		expect(c.err).toEqual(['b-1-aaaaaaa.md was already posted (url).']);
+	});
+});
+
+describe('mreviewer bootstrap', () => {
+	const repo = (o: Partial<RepoInventory>): RepoInventory => ({
+		path: 'p',
+		commits: 10,
+		yourCommits: 9,
+		stacks: ['sveltekit', 'typescript'],
+		versions: {},
+		workspace: false,
+		owned: true,
+		configured: false,
+		lastCommit: '2026-11-30T10:00:00Z',
+		...o
+	});
+	const gathered: GatherResult = {
+		runId: 'r1',
+		dir: '/i/state/run/r1/bootstrap',
+		inventoryPath: '/i/state/run/r1/bootstrap/inventory.json',
+		login: 'msvens',
+		since: '2025-12-03T08:00:00Z',
+		root: '/Users/u/projects',
+		repos: [
+			repo({ name: 'msvens/chess', configured: true }),
+			repo({ name: 'msvens/go-svc', stacks: ['go'] }),
+			repo({ name: 'someone/lib', owned: false })
+		],
+		history: [
+			{
+				name: 'msvens/chess',
+				fixCommits: 5,
+				fixesAfterPr: 2,
+				yourFeedback: 0,
+				automated: 0,
+				files: {},
+				errors: []
+			},
+			{
+				name: 'msvens/go-svc',
+				fixCommits: 1,
+				fixesAfterPr: 0,
+				yourFeedback: 3,
+				automated: 1,
+				files: {},
+				errors: ['review feedback: HTTP 403']
+			}
+		]
+	};
+	const deps = (gather: Deps['gatherBootstrap']): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: gather
+	});
+
+	it('passes --months and prints one line per owned repo', async () => {
+		const c = capture();
+		let opts: GatherOptions | undefined;
+		const code = await run(
+			['bootstrap', '--months', '6'],
+			c.io,
+			deps(async (o) => {
+				opts = o;
+				return gathered;
+			})
+		);
+		expect(code).toBe(0);
+		expect(opts).toEqual({ months: 6 });
+		const out = c.out.join('\n');
+		expect(out).toContain('3 git checkouts under /Users/u/projects; 2 owned by msvens');
+		expect(out).toContain(
+			'msvens/chess  sveltekit+typescript  last 2026-11-30  9/10 commits yours  5 fixes (2 after a PR they touch)  0 comments by you  [configured]'
+		);
+		expect(out).toContain('3 comments by you (1 look automated)');
+		expect(out).toContain('! review feedback: HTTP 403');
+		expect(out).toContain('(1 checkouts not owned by msvens: inventory only)');
+		expect(out).toContain('inventory: /i/state/run/r1/bootstrap/inventory.json');
+	});
+
+	it('rejects a bad --months and shows known errors without a stack trace', async () => {
+		expect(await run(['bootstrap', '--months', '0'], capture().io, deps(noGather))).toBe(1);
+		expect(await run(['bootstrap', '--months', 'x'], capture().io, deps(noGather))).toBe(1);
+		const c = capture();
+		const code = await run(
+			['bootstrap'],
+			c.io,
+			deps(async () => {
+				throw new LockBusyError('/i/state/run.lock', '123 a/b#1');
+			})
+		);
+		expect(code).toBe(2);
+		expect(c.err[0]).toMatch(/^Another run holds/);
 	});
 });

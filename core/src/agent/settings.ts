@@ -42,6 +42,13 @@ export const SECRET_READ_PATHS = [
 	'Library/Keychains'
 ] as const;
 
+/**
+ * Files the agent must not read inside its extra read-only directories (the user's repos): local
+ * secrets that are commonly present in a checkout but never committed. Git-style globs, matched at
+ * any depth below each directory.
+ */
+export const SECRET_FILE_PATTERNS = ['.env', '.env.*', '*.pem', '*.key'] as const;
+
 /** Hosts the agent's shell commands may reach. */
 export const ALLOWED_DOMAINS = ['github.com', 'api.github.com'] as const;
 
@@ -84,6 +91,11 @@ export function buildAgentSettings(input: AgentSettingsInput) {
 	// Read/Edit rules use "//" for absolute paths.
 	const abs = (p: string) => `/${p}`;
 	const secrets = SECRET_READ_PATHS.map((p) => join(home, p));
+	const readDirs = input.readDirs ?? [];
+	// `**/` also matches directly below the directory, as in .gitignore.
+	const secretFiles = readDirs.flatMap((dir) =>
+		SECRET_FILE_PATTERNS.map((pattern) => `${dir}/**/${pattern}`)
+	);
 
 	return {
 		autoMemoryEnabled: false,
@@ -91,7 +103,7 @@ export function buildAgentSettings(input: AgentSettingsInput) {
 			defaultMode: 'dontAsk',
 			// File tools may reach the instance and the PR worktrees (under state/) besides the run dir.
 			// Not --add-dir: that would also load .claude/skills shipped inside a PR's worktree.
-			additionalDirectories: [paths.config.root, paths.state.root, ...(input.readDirs ?? [])],
+			additionalDirectories: [paths.config.root, paths.state.root, ...readDirs],
 			allow: [
 				...permissions.allow,
 				...(input.extraAllow ?? []),
@@ -103,8 +115,10 @@ export function buildAgentSettings(input: AgentSettingsInput) {
 				`Edit(${abs(agentDir)}/**)`,
 				`Edit(${abs(run.settings)})`,
 				`Edit(${abs(run.persona)})`,
+				...readDirs.map((d) => `Edit(${abs(d)}/**)`),
 				...secrets.map((p) => `Read(${abs(p)}/**)`),
-				...secrets.map((p) => `Read(${abs(p)})`)
+				...secrets.map((p) => `Read(${abs(p)})`),
+				...secretFiles.map((p) => `Read(${abs(p)})`)
 			]
 		},
 		sandbox: {
@@ -115,8 +129,10 @@ export function buildAgentSettings(input: AgentSettingsInput) {
 			autoAllowBashIfSandboxed: false,
 			filesystem: {
 				allowWrite: [paths.state.root],
-				denyWrite: [paths.config.root, agentDir, run.settings, run.persona],
-				denyRead: secrets
+				// Claude Code's sandbox makes additionalDirectories writable unless denied here, so every
+				// read-only directory (config/ and readDirs) must be listed.
+				denyWrite: [paths.config.root, agentDir, run.settings, run.persona, ...readDirs],
+				denyRead: [...secrets, ...secretFiles]
 			},
 			network: {
 				allowedDomains: [...ALLOWED_DOMAINS]

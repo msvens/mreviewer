@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,6 +13,7 @@ import { acquireRunLock } from './lock.ts';
 import { formatPrRef, type PrRef, parsePrRef, repoName } from './pr-ref.ts';
 import { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 import { preparePost, sendPost } from './post/post.ts';
+import { newRunId } from './run-id.ts';
 import {
 	HeadMovedError,
 	type PrWorktree,
@@ -200,7 +200,7 @@ export async function reviewPr(input: string, opts: ReviewOptions = {}): Promise
 		let outcome: RunOutcome;
 		let checks: ChecksSummary;
 		try {
-			const runId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 8)}`;
+			const runId = newRunId();
 			const runDir = join(paths.state.run, runId);
 			const gh = await writeGitHubContext(join(runDir, 'github'), pr, github);
 			const checked = await runChecks({

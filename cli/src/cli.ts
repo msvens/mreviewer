@@ -4,6 +4,9 @@ import {
 	ConfigError,
 	DraftError,
 	describeChecks,
+	type GatherOptions,
+	type GatherResult,
+	gatherBootstrap,
 	HeadMovedError,
 	LockBusyError,
 	PostError,
@@ -31,6 +34,10 @@ Commands:
       --force                      Post a draft that was posted before
       --allow-stale                Post although the PR has new commits since the review
 
+  bootstrap                        Gather an inventory of your repos under projects_root and their
+                                   history (fix commits, your review comments) into state/run/
+      --months <n>                 History window in months (default 12)
+
   help                             Show this help`;
 
 export interface Io {
@@ -45,6 +52,7 @@ type PostDeps = PostOptions & { confirm?: (p: PreparedPost) => Promise<boolean> 
 export interface Deps {
 	reviewPr: (ref: string, opts: ReviewOptions) => Promise<ReviewResult>;
 	postDraft: (input: string, opts: PostDeps) => Promise<PostOutcome>;
+	gatherBootstrap: (opts: GatherOptions) => Promise<GatherResult>;
 }
 
 async function askTerminal(question: string): Promise<boolean> {
@@ -162,6 +170,60 @@ async function post(args: string[], io: Io, deps: Deps): Promise<number> {
 	}
 }
 
+/** What bootstrap gathered: one line per repo you own, then where the files are. */
+export function summarizeBootstrap(r: GatherResult): string[] {
+	const owned = r.repos.filter((x) => x.owned);
+	const lines = [
+		`${r.repos.length} git checkouts under ${r.root}; ${owned.length} owned by ${r.login}`,
+		`history since ${r.since.slice(0, 10)}`,
+		''
+	];
+	for (const repo of owned) {
+		const h = r.history.find((x) => x.name === repo.name);
+		const stack = repo.stacks.join('+') || '?';
+		const last = repo.lastCommit?.slice(0, 10) ?? '?';
+		const fixes = h ? `${h.fixCommits} fixes (${h.fixesAfterPr} after a PR they touch)` : '';
+		const feedback = h
+			? `${h.yourFeedback} comments by you${h.automated ? ` (${h.automated} look automated)` : ''}`
+			: '';
+		const flags = [repo.configured && 'configured', repo.error && `ERROR ${repo.error}`]
+			.filter(Boolean)
+			.join(', ');
+		lines.push(
+			`  ${repo.name}  ${stack}  last ${last}  ${repo.yourCommits}/${repo.commits} commits yours  ${fixes}  ${feedback}${flags ? `  [${flags}]` : ''}`
+		);
+		for (const e of h?.errors ?? []) lines.push(`    ! ${e}`);
+	}
+	const other = r.repos.length - owned.length;
+	if (other > 0) lines.push(`  (${other} checkouts not owned by ${r.login}: inventory only)`);
+	lines.push('', `  inventory: ${r.inventoryPath}`);
+	return lines;
+}
+
+async function bootstrap(args: string[], io: Io, deps: Deps): Promise<number> {
+	let parsed;
+	try {
+		parsed = parseArgs({ args, options: { months: { type: 'string' } } });
+	} catch (err) {
+		io.err(`${(err as Error).message}\n\n${USAGE}`);
+		return 1;
+	}
+	const months = parsed.values.months === undefined ? undefined : Number(parsed.values.months);
+	if (months !== undefined && !(Number.isInteger(months) && months > 0)) {
+		io.err('--months must be a positive whole number');
+		return 1;
+	}
+	try {
+		const result = await deps.gatherBootstrap(months ? { months } : {});
+		for (const line of summarizeBootstrap(result)) io.out(line);
+		return 0;
+	} catch (err) {
+		const known = err instanceof ConfigError || err instanceof LockBusyError;
+		io.err(known ? (err as Error).message : `Bootstrap failed: ${(err as Error).stack ?? err}`);
+		return 2;
+	}
+}
+
 export function summarize(r: ReviewResult): string[] {
 	const res = r.outcome.result;
 	const lines = [
@@ -182,7 +244,7 @@ export function summarize(r: ReviewResult): string[] {
 export async function run(
 	argv: string[],
 	io: Io = defaultIo,
-	deps: Deps = { reviewPr, postDraft }
+	deps: Deps = { reviewPr, postDraft, gatherBootstrap }
 ): Promise<number> {
 	const [command, ...rest] = argv;
 	if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -190,6 +252,7 @@ export async function run(
 		return command ? 0 : 1;
 	}
 	if (command === 'post') return post(rest, io, deps);
+	if (command === 'bootstrap') return bootstrap(rest, io, deps);
 	if (command !== 'review') {
 		io.err(`Unknown command: ${command}\n\n${USAGE}`);
 		return 1;
