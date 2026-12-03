@@ -131,7 +131,11 @@ export {
 	type GitHub,
 	type GitHubHistory,
 	ghGitHub,
+	type GitHubPoll,
 	looksAutomated,
+	type OpenPr,
+	parseTokenExpiry,
+	toOpenPrs,
 	MAX_REVIEWED_PRS,
 	type RepoRef,
 	type ReviewActivity,
@@ -149,6 +153,28 @@ export {
 } from './github.ts';
 export { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 export { acquireRunLock, LockBusyError } from './lock.ts';
+export { macosNotifier, type Notifier, notifierFor, silentNotifier } from './notify.ts';
+export {
+	inQuietHours,
+	MAX_ATTEMPTS,
+	type PollOptions,
+	type PollResult,
+	pollOnce,
+	type RepoPoll,
+	type ReviewAttempt,
+	usageLimit
+} from './poll/poll.ts';
+export {
+	type PollState,
+	type QueueItem,
+	readPollState,
+	readQueue,
+	readReviewed,
+	recordReviewed,
+	type Reviewed,
+	type ReviewedEntry,
+	type ReviewedStatus
+} from './poll/state.ts';
 export { newRunId } from './run-id.ts';
 export { formatPrRef, type PrRef, PrRefError, parsePrRef, repoName } from './pr-ref.ts';
 export { type BodyOnly, type BuiltReview, buildReview, diffLines } from './post/build.ts';

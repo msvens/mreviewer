@@ -92,6 +92,21 @@ const run = (mode: string, extra: object = {}) =>
 	});
 
 describe('reviewPr', () => {
+	it('records a clean review in reviewed.json so poll does not queue that head again', async () => {
+		const r = await run('draft');
+		expect(r.headSha).toBe(fx.headSha);
+		const reviewed = JSON.parse(await readFile(paths.state.reviewed, 'utf8'));
+		expect(reviewed['o/local#1']).toMatchObject({
+			headSha: fx.headSha,
+			status: 'awaiting-approval',
+			draftPath: r.draftPath
+		});
+		await run('nodraft');
+		expect(JSON.parse(await readFile(paths.state.reviewed, 'utf8'))['o/local#1'].draftPath).toBe(
+			r.draftPath
+		);
+	});
+
 	it('gives the agent the conventions of the repo stack only', async () => {
 		await mkdir(paths.config.conventions, { recursive: true });
 		await writeFile(join(paths.config.conventions, 'general.md'), 'GENERAL-RULES');

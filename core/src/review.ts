@@ -10,6 +10,7 @@ import { findRepo, loadConfig, postMode } from './config.ts';
 import { type GitHub, ghGitHub, type PrDetails } from './github.ts';
 import { type InstancePaths, instancePaths, resolveHome } from './home.ts';
 import { acquireRunLock } from './lock.ts';
+import { recordReviewed, reviewedStatus } from './poll/state.ts';
 import { formatPrRef, type PrRef, parsePrRef, repoName } from './pr-ref.ts';
 import { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 import { preparePost, sendPost } from './post/post.ts';
@@ -50,6 +51,8 @@ export type PostStatus =
 
 export interface ReviewResult {
 	ref: string;
+	/** The head commit that was reviewed (GitHub's head when the run started). */
+	headSha: string;
 	draftPath: string;
 	draftExists: boolean;
 	recordPath: string;
@@ -261,6 +264,7 @@ export async function reviewPr(input: string, opts: ReviewOptions = {}): Promise
 
 		const result = {
 			ref: label,
+			headSha: wt.headSha,
 			draftPath,
 			draftExists,
 			worktreePath: wt.path,
@@ -270,6 +274,16 @@ export async function reviewPr(input: string, opts: ReviewOptions = {}): Promise
 			post
 		};
 		const recordPath = await logRun(paths, label, result);
+		// Any clean review counts as reviewing this head, so poll won't queue it again.
+		if (clean) {
+			await recordReviewed(paths, label, {
+				headSha: wt.headSha,
+				at: new Date().toISOString(),
+				status: reviewedStatus(post.status),
+				draftPath,
+				recordPath
+			});
+		}
 		return { ...result, recordPath };
 	} finally {
 		await release();

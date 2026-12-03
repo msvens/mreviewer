@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Deps } from '../src/cli.ts';
 import type {
+	PollResult,
 	BootstrapOptions,
 	BootstrapResult,
 	FileDiff,
@@ -30,6 +31,7 @@ const capture = () => {
 
 const result = (overrides: Partial<ReviewResult> = {}): ReviewResult => ({
 	ref: 'a/b#1',
+	headSha: 'abc1234'.padEnd(40, '0'),
 	draftPath: '/i/state/drafts/b-1-abc1234.md',
 	draftExists: true,
 	recordPath: '/i/state/logs/runs/r.json',
@@ -83,6 +85,12 @@ const noRun: Deps['runBootstrap'] = async () => {
 };
 const unexpected = async (): Promise<never> => {
 	throw new Error('unexpected proposals call');
+};
+const noPoll: Deps['pollOnce'] = async () => {
+	throw new Error('unexpected poll');
+};
+const noQueue: Deps['queue'] = async () => {
+	throw new Error('unexpected queue');
 };
 const noProposals: Deps['proposals'] = {
 	list: unexpected,
@@ -141,6 +149,8 @@ describe('mreviewer CLI', () => {
 			postDraft: noPost,
 			gatherBootstrap: noGather,
 			runBootstrap: noRun,
+			pollOnce: noPoll,
+			queue: noQueue,
 			proposals: noProposals
 		});
 		expect(code).toBe(0);
@@ -160,6 +170,8 @@ describe('mreviewer CLI', () => {
 			postDraft: noPost,
 			gatherBootstrap: noGather,
 			runBootstrap: noRun,
+			pollOnce: noPoll,
+			queue: noQueue,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -175,6 +187,8 @@ describe('mreviewer CLI', () => {
 			postDraft: noPost,
 			gatherBootstrap: noGather,
 			runBootstrap: noRun,
+			pollOnce: noPoll,
+			queue: noQueue,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -198,6 +212,8 @@ describe('mreviewer post', () => {
 				reviewPr: noReview,
 				gatherBootstrap: noGather,
 				runBootstrap: noRun,
+				pollOnce: noPoll,
+				queue: noQueue,
 				proposals: noProposals,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
@@ -335,6 +351,8 @@ describe('mreviewer bootstrap', () => {
 		postDraft: noPost,
 		gatherBootstrap: gather,
 		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
 		proposals: noProposals
 	});
 
@@ -427,6 +445,8 @@ describe('mreviewer bootstrap --stack', () => {
 		postDraft: noPost,
 		gatherBootstrap: noGather,
 		runBootstrap,
+		pollOnce: noPoll,
+		queue: noQueue,
 		proposals: noProposals
 	});
 
@@ -508,6 +528,8 @@ describe('mreviewer proposals', () => {
 		postDraft: noPost,
 		gatherBootstrap: noGather,
 		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
 		proposals: { ...noProposals, ...overrides }
 	});
 
@@ -598,5 +620,95 @@ describe('mreviewer proposals', () => {
 		expect(await run(['proposals', 'show'], capture().io, deps())).toBe(1);
 		expect(await run(['proposals', 'frob', 'x'], capture().io, deps())).toBe(1);
 		expect(await run(['proposals', 'reject', 'x', 'extra'], capture().io, deps())).toBe(1);
+	});
+});
+
+describe('mreviewer poll and queue', () => {
+	const deps = (over: Partial<Deps>): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
+		proposals: noProposals,
+		...over
+	});
+	const polled: PollResult = {
+		at: '2026-12-03T12:00:00.000Z',
+		repos: [
+			{ repo: 'o/a', open: 2, queued: ['o/a#4'] },
+			{ repo: 'o/b', open: 0, queued: [], skipped: 'paused' },
+			{ repo: 'o/c', open: 0, queued: [], error: 'HTTP 502' }
+		],
+		dropped: ['o/a#1'],
+		reviews: [
+			{ ref: 'o/a#2', outcome: 'reviewed', status: 'awaiting-approval', draftPath: '/d/a-2.md' },
+			{ ref: 'o/a#3', outcome: 'retry', error: 'exit 1' }
+		],
+		queueLength: 2
+	};
+
+	it('prints what a poll did and fails on GitHub errors', async () => {
+		const c = capture();
+		let opts: unknown;
+		const code = await run(
+			['poll', '--no-review'],
+			c.io,
+			deps({
+				pollOnce: async (o) => {
+					opts = o;
+					return polled;
+				}
+			})
+		);
+		expect(opts).toEqual({ review: false });
+		expect(code).toBe(2);
+		expect(c.out).toEqual([
+			'poll 2026-12-03T12:00:00.000Z',
+			'  o/a: 2 open, queued o/a#4',
+			'  o/b: paused',
+			'  o/c: ERROR HTTP 502',
+			'  dropped o/a#1 (closed, draft or no longer configured)',
+			'  review o/a#2: awaiting-approval  /d/a-2.md',
+			'  review o/a#3: retry: exit 1',
+			'  queue: 2 waiting'
+		]);
+	});
+
+	it('shows the queue, the pause and failed heads', async () => {
+		const c = capture();
+		await run(
+			['queue'],
+			c.io,
+			deps({
+				queue: async () => ({
+					items: [
+						{
+							ref: 'o/a#4',
+							owner: 'o',
+							repo: 'a',
+							number: 4,
+							title: 'Add x',
+							author: 'me',
+							url: '',
+							headSha: 'abcdef1234',
+							seenAt: 't',
+							notBefore: '2026-12-03T12:10:00.000Z',
+							attempts: 1,
+							lastError: 'exit 1'
+						}
+					],
+					state: { lastPollAt: 'T', pausedUntil: 'U', pauseReason: 'usage limit' },
+					reviewed: { 'o/a#9': { headSha: '9999999aaa', at: 't', status: 'failed', error: 'boom' } }
+				})
+			})
+		);
+		expect(c.out).toEqual([
+			'paused until U (usage limit)',
+			'last poll: T',
+			'  o/a#4  abcdef1  not before 2026-12-03T12:10:00.000Z  Add x  attempt 2, last error: exit 1',
+			'  failed o/a#9 9999999: boom'
+		]);
 	});
 });

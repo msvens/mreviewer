@@ -22,6 +22,8 @@ const repo = (over: Partial<ResolvedRepo> = {}): ResolvedRepo => ({
 	authority: false,
 	run_checks: true,
 	allow_localhost: false,
+	review_bots: false,
+	paused: false,
 	...over
 });
 

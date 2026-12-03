@@ -4,7 +4,9 @@ projects_root: ~/projects # where your local checkouts live
 
 scheduler: launchd # launchd | ui
 poll_interval_minutes: 15
-quiet_hours: '22:00-08:00'
+quiet_hours: '22:00-08:00' # poll still queues; reviews wait until it ends
+settle_minutes: 10 # a new PR head waits this long, so a burst of pushes gets one review
+max_reviews_per_poll: 5 # protects your subscription; the rest wait for the next poll
 
 review:
   model: claude-opus-5-5 # model for reviews
@@ -36,6 +38,8 @@ repos:
     run_checks: true # opt in per repo
     # trusted_authors: [owner] # whose PRs may run code and get auto-posted reviews (default: the repo owner)
     # auto_post: true # post reviews of this repo without approval (default: review.auto_post)
+    # review_bots: false # queue PRs by dependabot, renovate and other bots too
+    # paused: false # poll skips this repo; `mreviewer review` still works
     # toolchain: pnpm # pnpm | go; detected from the lockfile when omitted
     # checks: # default: the typecheck, check:svelte, lint and test scripts that exist
     #   - name: typecheck
