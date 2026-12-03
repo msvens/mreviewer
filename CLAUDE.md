@@ -112,9 +112,33 @@ under the run lock, into `state/run/<id>/bootstrap/`. It changes nothing else.
   from the feedback: it must never learn from itself. Other bots posting as you are only flagged
   (`automated`, a heuristic in `looksAutomated`), for the agent to weigh.
 - The window is 12 months (`--months`), so old conventions (Svelte 4 stores) don't dominate.
-- The bootstrap agent will get `projects_root` as a read-only directory (`readDirs`). For read-only
+- The bootstrap agent gets `projects_root` as a read-only directory (`readDirs`). For read-only
   directories, settings deny `.env`, `.env.*`, `*.pem` and `*.key` at any depth, in the sandbox and
   in the file tools; the lockdown test covers both.
 - Claude Code's sandbox makes every `additionalDirectories` entry writable to shell commands unless
   `sandbox.filesystem.denyWrite` lists it. Any directory added there that must stay read-only
   (`config/`, `readDirs`) goes in `denyWrite` too; the lockdown test caught this.
+
+## Bootstrap skill and proposals (phase 2, item B)
+
+`mreviewer bootstrap --stack <stack>` (`core/src/bootstrap/run.ts`) gathers as above (history for
+that stack's repos only), then runs the `bootstrap` skill under the same run lock, with
+`bootstrap.max_turns` / `timeout_minutes` (default 200 / 60) and `bootstrap.model` (default
+`review.model`). One run per stack keeps the agent's context on one set of repos.
+
+- The agent writes a proposal to `state/proposals/bootstrap-<stack>-<run id>/`: `notes.md` and files
+  under `config/` mirroring the config directory. `core/src/proposals.ts` validates it into
+  `proposal.json`: only `conventions/*.md`, `feedback-rules.md` and `repos.yaml` count; anything
+  else is listed as ignored and never applied.
+- `repos.yaml` entries may set only `name`, `path`, `stack`, `role`, `authority`
+  (`proposedRepoSchema`). Never `run_checks`, `trusted_authors` or `auto_post`: those decide
+  whether PR code runs and reviews post unattended, so only the user sets them.
+- Files replace their `config/` counterpart whole (the skill writes complete revised versions);
+  `repos.yaml` merges into `config.yaml` through the yaml Document API, keeping comments and keys
+  the proposal doesn't own. Approval plans every file first and validates the merged
+  `config.yaml`; if anything fails, nothing is written. Writes are atomic.
+- `mreviewer proposals [list] | show <id> | approve <id> [file…] | reject <id>`; ids match by unique
+  prefix. Approval is the only way anything reaches `config/`.
+- The skill's file formats (conventions with Evidence / Agree / Confidence lines, `repos.yaml`
+  keys) are what `proposals.ts` validates: keep `agent/skills/bootstrap/SKILL.md` step 5 and
+  `proposedRepoSchema` in step.

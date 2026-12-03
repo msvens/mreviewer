@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import type { Deps } from '../src/cli.ts';
 import type {
+	BootstrapOptions,
+	BootstrapResult,
+	FileDiff,
 	GatherOptions,
 	GatherResult,
 	PostOutcome,
 	PreparedPost,
+	Proposal,
 	RepoInventory,
 	ReviewOptions,
 	ReviewResult
 } from '@mreviewer/core';
-import { ConfigError, LockBusyError, PostError } from '@mreviewer/core';
+import {
+	BootstrapError,
+	ConfigError,
+	LockBusyError,
+	PostError,
+	ProposalError
+} from '@mreviewer/core';
 import { run } from '../src/cli.ts';
 
 const capture = () => {
@@ -68,6 +78,18 @@ const noReview: Deps['reviewPr'] = async () => {
 const noGather: Deps['gatherBootstrap'] = async () => {
 	throw new Error('unexpected bootstrap');
 };
+const noRun: Deps['runBootstrap'] = async () => {
+	throw new Error('unexpected bootstrap run');
+};
+const unexpected = async (): Promise<never> => {
+	throw new Error('unexpected proposals call');
+};
+const noProposals: Deps['proposals'] = {
+	list: unexpected,
+	show: unexpected,
+	approve: unexpected,
+	reject: unexpected
+};
 
 const HEAD = 'a'.repeat(40);
 const prepared = (): PreparedPost => ({
@@ -117,7 +139,9 @@ describe('mreviewer CLI', () => {
 				return result();
 			},
 			postDraft: noPost,
-			gatherBootstrap: noGather
+			gatherBootstrap: noGather,
+			runBootstrap: noRun,
+			proposals: noProposals
 		});
 		expect(code).toBe(0);
 		expect(call).toEqual(['a/b#1', { model: 'm', keepWorktree: true }]);
@@ -134,7 +158,9 @@ describe('mreviewer CLI', () => {
 		const code = await run(['review', 'a/b#1'], c.io, {
 			reviewPr: async () => result({ draftExists: false }),
 			postDraft: noPost,
-			gatherBootstrap: noGather
+			gatherBootstrap: noGather,
+			runBootstrap: noRun,
+			proposals: noProposals
 		});
 		expect(code).toBe(2);
 		expect(c.err.join('\n')).toContain('No draft was written');
@@ -147,7 +173,9 @@ describe('mreviewer CLI', () => {
 				throw new ConfigError('a/b is not in config.yaml repos');
 			},
 			postDraft: noPost,
-			gatherBootstrap: noGather
+			gatherBootstrap: noGather,
+			runBootstrap: noRun,
+			proposals: noProposals
 		});
 		expect(code).toBe(2);
 		expect(c.err).toEqual(['a/b is not in config.yaml repos']);
@@ -169,6 +197,8 @@ describe('mreviewer post', () => {
 			deps: {
 				reviewPr: noReview,
 				gatherBootstrap: noGather,
+				runBootstrap: noRun,
+				proposals: noProposals,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
 					return outcome(opts);
@@ -303,7 +333,9 @@ describe('mreviewer bootstrap', () => {
 	const deps = (gather: Deps['gatherBootstrap']): Deps => ({
 		reviewPr: noReview,
 		postDraft: noPost,
-		gatherBootstrap: gather
+		gatherBootstrap: gather,
+		runBootstrap: noRun,
+		proposals: noProposals
 	});
 
 	it('passes --months and prints one line per owned repo', async () => {
@@ -343,5 +375,228 @@ describe('mreviewer bootstrap', () => {
 		);
 		expect(code).toBe(2);
 		expect(c.err[0]).toMatch(/^Another run holds/);
+	});
+});
+
+describe('mreviewer bootstrap --stack', () => {
+	const proposal: Proposal = {
+		id: 'bootstrap-go-r1',
+		kind: 'bootstrap',
+		subject: 'go',
+		createdAt: '2026-12-03T10:00:00Z',
+		runId: 'r1',
+		status: 'pending',
+		files: [
+			{ path: 'conventions/go.md', action: 'replace', status: 'pending' },
+			{ path: 'repos.yaml', action: 'merge', status: 'pending' }
+		],
+		ignored: [{ path: 'tools/x.sh', reason: 'not a file a proposal may change' }]
+	};
+	const ran = (o: Partial<BootstrapResult> = {}): BootstrapResult =>
+		({
+			stack: 'go',
+			model: 'm',
+			gathered: {} as GatherResult,
+			repos: [{ name: 'msvens/svc' }, { name: 'msvens/img' }] as RepoInventory[],
+			proposalDir: '/i/state/proposals/bootstrap-go-r1',
+			proposal,
+			outcome: {
+				runId: 'r1',
+				runDir: '/i/state/run/r1',
+				exitCode: 0,
+				timedOut: false,
+				aborted: false,
+				refusedApiKey: false,
+				init: undefined,
+				result: {
+					subtype: 'success',
+					isError: false,
+					numTurns: 40,
+					durationMs: 300_000,
+					costUsd: 0,
+					text: '',
+					permissionDenials: []
+				},
+				stderr: ''
+			},
+			recordPath: '/i/state/logs/runs/r1.json',
+			...o
+		}) as BootstrapResult;
+	const deps = (runBootstrap: Deps['runBootstrap']): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap,
+		proposals: noProposals
+	});
+
+	it('runs the stack and says how to review the proposal', async () => {
+		const c = capture();
+		let opts: BootstrapOptions | undefined;
+		const code = await run(
+			['bootstrap', '--stack', 'go', '--model', 'x', '--months', '6'],
+			c.io,
+			deps(async (o) => {
+				opts = o;
+				return ran();
+			})
+		);
+		expect(code).toBe(0);
+		expect(opts).toEqual({ stack: 'go', months: 6, model: 'x' });
+		const out = c.out.join('\n');
+		expect(out).toContain('bootstrap go with m: msvens/svc, msvens/img');
+		expect(out).toContain('turns:    40   duration: 300s');
+		expect(out).toContain('    conventions/go.md');
+		expect(out).toContain('    ignored tools/x.sh: not a file a proposal may change');
+		expect(out).toContain('review:   mreviewer proposals show bootstrap-go-r1');
+	});
+
+	it('fails when the agent proposed nothing or the run failed', async () => {
+		const c = capture();
+		expect(
+			await run(
+				['bootstrap', '--stack', 'go'],
+				c.io,
+				deps(async () => ran({ proposal: undefined }))
+			)
+		).toBe(2);
+		expect(c.err).toContain('The agent proposed nothing.');
+		const failed = ran();
+		failed.outcome.exitCode = 1;
+		expect(
+			await run(
+				['bootstrap', '--stack', 'go'],
+				capture().io,
+				deps(async () => failed)
+			)
+		).toBe(2);
+	});
+
+	it('rejects --model without --stack and shows bootstrap errors plainly', async () => {
+		expect(await run(['bootstrap', '--model', 'x'], capture().io, deps(noRun))).toBe(1);
+		const c = capture();
+		const code = await run(
+			['bootstrap', '--stack', 'rust'],
+			c.io,
+			deps(async () => {
+				throw new BootstrapError('No repos of stack "rust" that you own (stacks: go)');
+			})
+		);
+		expect(code).toBe(2);
+		expect(c.err).toEqual(['No repos of stack "rust" that you own (stacks: go)']);
+	});
+});
+
+describe('mreviewer proposals', () => {
+	const p = (o: Partial<Proposal> = {}): Proposal => ({
+		id: 'bootstrap-go-r1',
+		kind: 'bootstrap',
+		subject: 'go',
+		createdAt: 't',
+		runId: 'r1',
+		status: 'pending',
+		files: [
+			{ path: 'conventions/go.md', action: 'replace', status: 'approved' },
+			{ path: 'repos.yaml', action: 'merge', status: 'pending' }
+		],
+		ignored: [],
+		...o
+	});
+	const calls: string[] = [];
+	const deps = (overrides: Partial<Deps['proposals']> = {}): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap: noRun,
+		proposals: { ...noProposals, ...overrides }
+	});
+
+	it('lists proposals with approved files ticked', async () => {
+		const c = capture();
+		expect(await run(['proposals'], c.io, deps({ list: async () => [p()] }))).toBe(0);
+		expect(c.out).toEqual([
+			'bootstrap-go-r1  pending  bootstrap go  conventions/go.md ✓, repos.yaml'
+		]);
+		const empty = capture();
+		await run(['proposals', 'list'], empty.io, deps({ list: async () => [] }));
+		expect(empty.out).toEqual(['No proposals.']);
+	});
+
+	it('shows notes and diffs, then how to approve', async () => {
+		const c = capture();
+		const diffs: FileDiff[] = [
+			{
+				path: 'conventions/go.md',
+				action: 'replace',
+				status: 'pending',
+				target: '/i/config/conventions/go.md',
+				diff: '+- rule\n'
+			},
+			{
+				path: 'repos.yaml',
+				action: 'merge',
+				status: 'pending',
+				target: '/i/config/config.yaml',
+				diff: ''
+			}
+		];
+		const code = await run(
+			['proposals', 'show', 'bootstrap-go'],
+			c.io,
+			deps({
+				show: async (id) => (calls.push(`show ${id}`), { proposal: p(), notes: '# Notes\n', diffs })
+			})
+		);
+		expect(code).toBe(0);
+		const out = c.out.join('\n');
+		expect(calls).toContain('show bootstrap-go');
+		expect(out).toContain('# Notes');
+		expect(out).toContain(
+			'=== conventions/go.md (replace, pending) → /i/config/conventions/go.md\n+- rule'
+		);
+		expect(out).toContain('=== repos.yaml (merge, pending) → /i/config/config.yaml\n(no change)');
+		expect(out).toContain('Approve: mreviewer proposals approve bootstrap-go-r1 [file…]');
+	});
+
+	it('approves the named files and rejects', async () => {
+		const c = capture();
+		let got: [string, string[]] | undefined;
+		await run(
+			['proposals', 'approve', 'bootstrap-go-r1', 'repos.yaml'],
+			c.io,
+			deps({
+				approve: async (id, files) => {
+					got = [id, files];
+					return { proposal: p({ status: 'approved' }), applied: ['/i/config/config.yaml'] };
+				}
+			})
+		);
+		expect(got).toEqual(['bootstrap-go-r1', ['repos.yaml']]);
+		expect(c.out).toEqual(['applied: /i/config/config.yaml', 'bootstrap-go-r1: approved']);
+		const r = capture();
+		await run(
+			['proposals', 'reject', 'x'],
+			r.io,
+			deps({ reject: async () => p({ status: 'rejected' }) })
+		);
+		expect(r.out).toEqual(['bootstrap-go-r1: rejected']);
+	});
+
+	it('shows proposal errors plainly and rejects bad usage', async () => {
+		const c = capture();
+		const code = await run(
+			['proposals', 'approve', 'x'],
+			c.io,
+			deps({
+				approve: async () => {
+					throw new ProposalError('Nothing pending to approve in x');
+				}
+			})
+		);
+		expect(code).toBe(2);
+		expect(c.err).toEqual(['Nothing pending to approve in x']);
+		expect(await run(['proposals', 'show'], capture().io, deps())).toBe(1);
+		expect(await run(['proposals', 'frob', 'x'], capture().io, deps())).toBe(1);
+		expect(await run(['proposals', 'reject', 'x', 'extra'], capture().io, deps())).toBe(1);
 	});
 });

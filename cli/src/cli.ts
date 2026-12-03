@@ -1,12 +1,25 @@
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from 'node:util';
 import {
+	approveProposal,
+	BootstrapError,
+	type BootstrapOptions,
+	type BootstrapResult,
 	ConfigError,
 	DraftError,
 	describeChecks,
+	type FileDiff,
 	type GatherOptions,
 	type GatherResult,
 	gatherBootstrap,
+	instancePaths,
+	listProposals,
+	type Proposal,
+	ProposalError,
+	rejectProposal,
+	resolveHome,
+	runBootstrap,
+	showProposal,
 	HeadMovedError,
 	LockBusyError,
 	PostError,
@@ -36,7 +49,14 @@ Commands:
 
   bootstrap                        Gather an inventory of your repos under projects_root and their
                                    history (fix commits, your review comments) into state/run/
+      --stack <stack>              Then let the agent draft that stack's conventions as a proposal
       --months <n>                 History window in months (default 12)
+      --model <id>                 Override bootstrap.model from config.yaml
+
+  proposals                        List proposals in state/proposals/, newest first
+  proposals show <id>              Show a proposal's notes and its diff against config/
+  proposals approve <id> [file…]   Apply its files to config/ (all, or e.g. conventions/go.md)
+  proposals reject <id>            Mark it rejected
 
   help                             Show this help`;
 
@@ -53,6 +73,24 @@ export interface Deps {
 	reviewPr: (ref: string, opts: ReviewOptions) => Promise<ReviewResult>;
 	postDraft: (input: string, opts: PostDeps) => Promise<PostOutcome>;
 	gatherBootstrap: (opts: GatherOptions) => Promise<GatherResult>;
+	runBootstrap: (opts: BootstrapOptions) => Promise<BootstrapResult>;
+	proposals: {
+		list: () => Promise<Proposal[]>;
+		show: (id: string) => Promise<{ proposal: Proposal; notes: string; diffs: FileDiff[] }>;
+		approve: (id: string, files: string[]) => Promise<{ proposal: Proposal; applied: string[] }>;
+		reject: (id: string) => Promise<Proposal>;
+	};
+}
+
+/** Proposal commands on the instance at $MREVIEWER_HOME. */
+function instanceProposals(): Deps['proposals'] {
+	const paths = () => instancePaths(resolveHome());
+	return {
+		list: () => listProposals(paths()),
+		show: (id) => showProposal(paths(), id),
+		approve: (id, files) => approveProposal(paths(), id, files),
+		reject: (id) => rejectProposal(paths(), id)
+	};
 }
 
 async function askTerminal(question: string): Promise<boolean> {
@@ -200,10 +238,84 @@ export function summarizeBootstrap(r: GatherResult): string[] {
 	return lines;
 }
 
+/** What a bootstrap run proposed, and how to review it. */
+export function summarizeBootstrapRun(r: BootstrapResult): string[] {
+	const res = r.outcome.result;
+	const lines = [
+		`bootstrap ${r.stack} with ${r.model}: ${r.repos.map((x) => x.name).join(', ')}`,
+		`  turns:    ${res?.numTurns ?? '?'}   duration: ${res?.durationMs ? `${Math.round(res.durationMs / 1000)}s` : '?'}`
+	];
+	if (r.proposal) {
+		lines.push(`  proposal: ${r.proposal.id}`);
+		for (const f of r.proposal.files) lines.push(`    ${f.path}`);
+		for (const f of r.proposal.ignored) lines.push(`    ignored ${f.path}: ${f.reason}`);
+		lines.push(`  review:   mreviewer proposals show ${r.proposal.id}`);
+	}
+	const denials = res?.permissionDenials ?? [];
+	if (denials.length > 0)
+		lines.push(`  denied:   ${denials.length} tool call(s), see state/logs/denied.jsonl`);
+	lines.push(`  record:   ${r.recordPath}`);
+	return lines;
+}
+
+async function proposals(args: string[], io: Io, deps: Deps): Promise<number> {
+	const [sub = 'list', id, ...files] = args;
+	const usage = () => {
+		io.err(`Unknown or incomplete proposals command\n\n${USAGE}`);
+		return 1;
+	};
+	try {
+		if (sub === 'list') {
+			if (id) return usage();
+			const all = await deps.proposals.list();
+			if (all.length === 0) io.out('No proposals.');
+			for (const p of all)
+				io.out(
+					`${p.id}  ${p.status}  ${p.kind} ${p.subject}  ${p.files.map((f) => `${f.path}${f.status === 'approved' ? ' ✓' : ''}`).join(', ')}`
+				);
+			return 0;
+		}
+		if (!id) return usage();
+		if (sub === 'show') {
+			if (files.length > 0) return usage();
+			const { proposal, notes, diffs } = await deps.proposals.show(id);
+			io.out(`${proposal.id}  ${proposal.status}  (${proposal.kind} ${proposal.subject})`);
+			for (const f of proposal.ignored) io.out(`ignored ${f.path}: ${f.reason}`);
+			if (notes.trim()) io.out(`\n${notes.trimEnd()}`);
+			for (const d of diffs) {
+				io.out(`\n=== ${d.path} (${d.action}, ${d.status}) → ${d.target}`);
+				io.out(d.diff ? d.diff.trimEnd() : '(no change)');
+			}
+			io.out(`\nApprove: mreviewer proposals approve ${proposal.id} [file…]`);
+			return 0;
+		}
+		if (sub === 'approve') {
+			const { proposal, applied } = await deps.proposals.approve(id, files);
+			for (const a of applied) io.out(`applied: ${a}`);
+			io.out(`${proposal.id}: ${proposal.status}`);
+			return 0;
+		}
+		if (sub === 'reject') {
+			if (files.length > 0) return usage();
+			const p = await deps.proposals.reject(id);
+			io.out(`${p.id}: ${p.status}`);
+			return 0;
+		}
+		return usage();
+	} catch (err) {
+		const known = err instanceof ProposalError || err instanceof ConfigError;
+		io.err(known ? (err as Error).message : `proposals failed: ${(err as Error).stack ?? err}`);
+		return 2;
+	}
+}
+
 async function bootstrap(args: string[], io: Io, deps: Deps): Promise<number> {
 	let parsed;
 	try {
-		parsed = parseArgs({ args, options: { months: { type: 'string' } } });
+		parsed = parseArgs({
+			args,
+			options: { months: { type: 'string' }, stack: { type: 'string' }, model: { type: 'string' } }
+		});
 	} catch (err) {
 		io.err(`${(err as Error).message}\n\n${USAGE}`);
 		return 1;
@@ -213,12 +325,34 @@ async function bootstrap(args: string[], io: Io, deps: Deps): Promise<number> {
 		io.err('--months must be a positive whole number');
 		return 1;
 	}
+	const { stack, model } = parsed.values;
+	if (model && !stack) {
+		io.err('--model only applies with --stack');
+		return 1;
+	}
 	try {
-		const result = await deps.gatherBootstrap(months ? { months } : {});
-		for (const line of summarizeBootstrap(result)) io.out(line);
-		return 0;
+		if (!stack) {
+			const result = await deps.gatherBootstrap(months ? { months } : {});
+			for (const line of summarizeBootstrap(result)) io.out(line);
+			return 0;
+		}
+		const r = await deps.runBootstrap({
+			stack,
+			...(months && { months }),
+			...(model && { model })
+		});
+		for (const line of summarizeBootstrapRun(r)) io.out(line);
+		const o = r.outcome;
+		if (o.refusedApiKey)
+			io.err('Stopped: the run started on an API key instead of your subscription.');
+		if (o.timedOut) io.err('Stopped: the run hit its timeout (bootstrap.timeout_minutes).');
+		const failed = o.exitCode !== 0 || o.result?.isError === true;
+		if (failed) io.err(`The agent run failed: ${o.result?.subtype ?? `exit ${o.exitCode}`}`);
+		if (!r.proposal) io.err('The agent proposed nothing.');
+		return failed || !r.proposal ? 2 : 0;
 	} catch (err) {
-		const known = err instanceof ConfigError || err instanceof LockBusyError;
+		const known =
+			err instanceof ConfigError || err instanceof LockBusyError || err instanceof BootstrapError;
 		io.err(known ? (err as Error).message : `Bootstrap failed: ${(err as Error).stack ?? err}`);
 		return 2;
 	}
@@ -244,7 +378,13 @@ export function summarize(r: ReviewResult): string[] {
 export async function run(
 	argv: string[],
 	io: Io = defaultIo,
-	deps: Deps = { reviewPr, postDraft, gatherBootstrap }
+	deps: Deps = {
+		reviewPr,
+		postDraft,
+		gatherBootstrap,
+		runBootstrap,
+		proposals: instanceProposals()
+	}
 ): Promise<number> {
 	const [command, ...rest] = argv;
 	if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -253,6 +393,7 @@ export async function run(
 	}
 	if (command === 'post') return post(rest, io, deps);
 	if (command === 'bootstrap') return bootstrap(rest, io, deps);
+	if (command === 'proposals') return proposals(rest, io, deps);
 	if (command !== 'review') {
 		io.err(`Unknown command: ${command}\n\n${USAGE}`);
 		return 1;
