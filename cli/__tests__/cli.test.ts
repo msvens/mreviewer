@@ -92,6 +92,11 @@ const noPoll: Deps['pollOnce'] = async () => {
 const noQueue: Deps['queue'] = async () => {
 	throw new Error('unexpected queue');
 };
+const noScheduler: Deps['scheduler'] = {
+	install: unexpected,
+	uninstall: unexpected,
+	status: unexpected
+};
 const noProposals: Deps['proposals'] = {
 	list: unexpected,
 	show: unexpected,
@@ -151,6 +156,7 @@ describe('mreviewer CLI', () => {
 			runBootstrap: noRun,
 			pollOnce: noPoll,
 			queue: noQueue,
+			scheduler: noScheduler,
 			proposals: noProposals
 		});
 		expect(code).toBe(0);
@@ -172,6 +178,7 @@ describe('mreviewer CLI', () => {
 			runBootstrap: noRun,
 			pollOnce: noPoll,
 			queue: noQueue,
+			scheduler: noScheduler,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -189,6 +196,7 @@ describe('mreviewer CLI', () => {
 			runBootstrap: noRun,
 			pollOnce: noPoll,
 			queue: noQueue,
+			scheduler: noScheduler,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -214,6 +222,7 @@ describe('mreviewer post', () => {
 				runBootstrap: noRun,
 				pollOnce: noPoll,
 				queue: noQueue,
+				scheduler: noScheduler,
 				proposals: noProposals,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
@@ -353,6 +362,7 @@ describe('mreviewer bootstrap', () => {
 		runBootstrap: noRun,
 		pollOnce: noPoll,
 		queue: noQueue,
+		scheduler: noScheduler,
 		proposals: noProposals
 	});
 
@@ -447,6 +457,7 @@ describe('mreviewer bootstrap --stack', () => {
 		runBootstrap,
 		pollOnce: noPoll,
 		queue: noQueue,
+		scheduler: noScheduler,
 		proposals: noProposals
 	});
 
@@ -530,6 +541,7 @@ describe('mreviewer proposals', () => {
 		runBootstrap: noRun,
 		pollOnce: noPoll,
 		queue: noQueue,
+		scheduler: noScheduler,
 		proposals: { ...noProposals, ...overrides }
 	});
 
@@ -631,6 +643,7 @@ describe('mreviewer poll and queue', () => {
 		runBootstrap: noRun,
 		pollOnce: noPoll,
 		queue: noQueue,
+		scheduler: noScheduler,
 		proposals: noProposals,
 		...over
 	});
@@ -710,5 +723,79 @@ describe('mreviewer poll and queue', () => {
 			'  o/a#4  abcdef1  not before 2026-12-03T12:10:00.000Z  Add x  attempt 2, last error: exit 1',
 			'  failed o/a#9 9999999: boom'
 		]);
+	});
+});
+
+describe('mreviewer scheduler', () => {
+	const deps = (scheduler: Partial<Deps['scheduler']>): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
+		scheduler: { ...noScheduler, ...scheduler },
+		proposals: noProposals
+	});
+
+	it('installs and says when poll runs', async () => {
+		const c = capture();
+		const code = await run(
+			['scheduler', 'install'],
+			c.io,
+			deps({
+				install: async () => ({
+					plistPath: '/L/mreviewer.poll.plist',
+					logPath: '/i/state/logs/poll.log',
+					intervalMinutes: 15,
+					path: '/n:/usr/bin',
+					replaced: false
+				})
+			})
+		);
+		expect(code).toBe(0);
+		expect(c.out).toEqual([
+			'Installed /L/mreviewer.poll.plist',
+			'  poll runs now and every 15 minutes; log: /i/state/logs/poll.log',
+			'  PATH: /n:/usr/bin'
+		]);
+	});
+
+	it('shows status, and fails when a program in the job went missing', async () => {
+		const c = capture();
+		const code = await run(
+			['scheduler', 'status'],
+			c.io,
+			deps({
+				status: async () => ({
+					installed: true,
+					loaded: true,
+					plistPath: '/L/p.plist',
+					logPath: '/log',
+					state: 'not running',
+					lastExitCode: '0',
+					missingPrograms: ['/old/node'],
+					lastPollAt: 'T',
+					queueLength: 1
+				})
+			})
+		);
+		expect(code).toBe(2);
+		expect(c.out).toContain('loaded:    yes (not running, last exit 0)');
+		expect(c.err).toEqual([
+			'missing: /old/node (moved or upgraded?): run mreviewer scheduler install again'
+		]);
+	});
+
+	it('uninstalls, and rejects unknown subcommands', async () => {
+		const c = capture();
+		await run(
+			['scheduler', 'uninstall'],
+			c.io,
+			deps({ uninstall: async () => ({ removed: false, plistPath: '/p' }) })
+		);
+		expect(c.out).toEqual(['Not installed.']);
+		expect(await run(['scheduler'], capture().io, deps({}))).toBe(1);
+		expect(await run(['scheduler', 'start'], capture().io, deps({}))).toBe(1);
 	});
 });

@@ -153,6 +153,21 @@ export {
 } from './github.ts';
 export { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 export { acquireRunLock, LockBusyError } from './lock.ts';
+export {
+	buildLaunchAgent,
+	CLI_MAIN,
+	type InstallResult,
+	installScheduler,
+	jobPath,
+	LAUNCHD_LABEL,
+	type LaunchAgentSpec,
+	plistPrograms,
+	SchedulerError,
+	type SchedulerOptions,
+	type SchedulerStatus,
+	schedulerStatus,
+	uninstallScheduler
+} from './scheduler/launchd.ts';
 export { macosNotifier, type Notifier, notifierFor, silentNotifier } from './notify.ts';
 export {
 	inQuietHours,
