@@ -128,6 +128,11 @@ export interface ResolvedRepo extends RepoConfig {
 	dir: string;
 }
 
+/** Absolute path of projects_root. */
+export function projectsRoot(config: Config, home: string = homedir()): string {
+	return resolve(expandHome(config.projects_root, home));
+}
+
 /** Find a watched repo by owner/repo (case-insensitive) and resolve its local checkout. */
 export function findRepo(config: Config, name: string, home: string = homedir()): ResolvedRepo {
 	const repo = config.repos.find((r) => r.name.toLowerCase() === name.toLowerCase());
@@ -135,7 +140,7 @@ export function findRepo(config: Config, name: string, home: string = homedir())
 		const known = config.repos.map((r) => r.name).join(', ') || 'none';
 		throw new ConfigError(`${name} is not in config.yaml repos (configured: ${known})`);
 	}
-	const root = resolve(expandHome(config.projects_root, home));
+	const root = projectsRoot(config, home);
 	const path = expandHome(repo.path, home);
 	return { ...repo, dir: isAbsolute(path) ? resolve(path) : resolve(root, path) };
 }

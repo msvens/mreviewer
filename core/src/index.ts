@@ -13,6 +13,7 @@ export {
 	type AgentSettings,
 	buildAgentSettings,
 	loadAgentPermissions,
+	SECRET_FILE_PATTERNS,
 	SECRET_READ_PATHS
 } from './agent/settings.ts';
 export {
@@ -46,6 +47,33 @@ export {
 	TOOLCHAINS,
 	toolchainById
 } from './checks/toolchains/index.ts';
+export {
+	type GatherOptions,
+	type GatherResult,
+	gatherBootstrap,
+	type RepoHistorySummary,
+	windowStart
+} from './bootstrap/gather.ts';
+export {
+	FIX_WINDOW_DAYS,
+	type FixCommit,
+	fixCommits,
+	type FollowedPr,
+	fixKind,
+	type MergedPr,
+	parseLog,
+	prFromSubject
+} from './bootstrap/history.ts';
+export {
+	detectStack,
+	findGitRepos,
+	historyRef,
+	inventoryRepo,
+	isYourEmail,
+	parseGitHubRemote,
+	type RepoInventory,
+	type StackInfo
+} from './bootstrap/inventory.ts';
 export { AGENT_DIR, ENGINE_ROOT } from './engine.ts';
 export {
 	DEFAULT_HOME_DIRNAME,
@@ -62,6 +90,7 @@ export {
 	loadConfig,
 	parseConfig,
 	isTrustedAuthor,
+	projectsRoot,
 	type PostMode,
 	postMode,
 	type RepoConfig,
@@ -69,7 +98,15 @@ export {
 } from './config.ts';
 export {
 	type GitHub,
+	type GitHubHistory,
 	ghGitHub,
+	looksAutomated,
+	MAX_REVIEWED_PRS,
+	type RepoRef,
+	type ReviewActivity,
+	toPrComments,
+	toReviewComments,
+	toReviews,
 	type PostedReview,
 	type PrFileDiff,
 	type ReviewComment,
@@ -81,6 +118,7 @@ export {
 } from './github.ts';
 export { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 export { acquireRunLock, LockBusyError } from './lock.ts';
+export { newRunId } from './run-id.ts';
 export { formatPrRef, type PrRef, PrRefError, parsePrRef, repoName } from './pr-ref.ts';
 export { type BodyOnly, type BuiltReview, buildReview, diffLines } from './post/build.ts';
 export { type Draft, DraftError, type Finding, type Location, parseDraft } from './post/draft.ts';
