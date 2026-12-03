@@ -1,0 +1,12 @@
+@import 'tailwindcss';
+
+@theme {
+	--color-dark-bg: #121212;
+}
+
+/* Class-based dark mode: the theme $effect toggles `.dark` on <html>. */
+@variant dark (.dark &);
+
+body {
+	@apply bg-white text-gray-900 antialiased dark:bg-dark-bg dark:text-white;
+}

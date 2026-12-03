@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline/promises';
+import { DEFAULT_UI_PORT, startUi, type UiOptions } from './ui.ts';
 import { parseArgs } from 'node:util';
 import {
 	approveProposal,
@@ -79,6 +80,10 @@ Commands:
   scheduler uninstall              Stop and remove the launchd job
   scheduler status                 Whether the job is loaded, its last exit, the last poll
 
+  ui                               Start the local web UI on 127.0.0.1 and open it
+      --port <n>                   Port (default ${DEFAULT_UI_PORT})
+      --no-open                    Only print the link
+
   proposals                        List proposals in state/proposals/, newest first
   proposals show <id>              Show a proposal's notes and its diff against config/
   proposals approve <id> [file…]   Apply its files to config/ (all, or e.g. conventions/go.md)
@@ -102,6 +107,7 @@ export interface Deps {
 	runBootstrap: (opts: BootstrapOptions) => Promise<BootstrapResult>;
 	pollOnce: (opts: PollOptions) => Promise<PollResult>;
 	queue: () => Promise<{ items: QueueItem[]; state: PollState; reviewed: Reviewed }>;
+	ui: (opts: UiOptions) => Promise<number>;
 	scheduler: {
 		install: () => Promise<InstallResult>;
 		uninstall: () => Promise<{ removed: boolean; plistPath: string }>;
@@ -399,6 +405,35 @@ async function scheduler(args: string[], io: Io, deps: Deps): Promise<number> {
 	}
 }
 
+async function ui(args: string[], io: Io, deps: Deps, signal?: AbortSignal): Promise<number> {
+	let parsed;
+	try {
+		parsed = parseArgs({
+			args,
+			options: { port: { type: 'string' }, 'no-open': { type: 'boolean' } }
+		});
+	} catch (err) {
+		io.err(`${(err as Error).message}\n\n${USAGE}`);
+		return 1;
+	}
+	const port = parsed.values.port === undefined ? DEFAULT_UI_PORT : Number(parsed.values.port);
+	if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+		io.err('--port must be a number from 1024 to 65535');
+		return 1;
+	}
+	try {
+		return await deps.ui({
+			port,
+			open: !parsed.values['no-open'],
+			out: io.out,
+			...(signal && { signal })
+		});
+	} catch (err) {
+		io.err((err as Error).message);
+		return 2;
+	}
+}
+
 async function queue(args: string[], io: Io, deps: Deps): Promise<number> {
 	if (args.length > 0) {
 		io.err(`queue takes no arguments\n\n${USAGE}`);
@@ -551,6 +586,7 @@ export async function run(
 		runBootstrap,
 		pollOnce,
 		queue: instanceQueue,
+		ui: startUi,
 		scheduler: {
 			install: () => installScheduler(),
 			uninstall: () => uninstallScheduler(),
@@ -572,6 +608,7 @@ export async function run(
 	if (command === 'poll') return poll(rest, io, deps, signal);
 	if (command === 'queue') return queue(rest, io, deps);
 	if (command === 'scheduler') return scheduler(rest, io, deps);
+	if (command === 'ui') return ui(rest, io, deps, signal);
 	if (command !== 'review') {
 		io.err(`Unknown command: ${command}\n\n${USAGE}`);
 		return 1;
