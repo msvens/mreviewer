@@ -184,3 +184,25 @@ LaunchAgent `~/Library/LaunchAgents/mreviewer.poll.plist`, used when config.yaml
   SIGTERM and SIGINT into an abort signal: the review in flight stops `claude`, removes its
   worktree and stays queued without using an attempt.
 - Tests use a fake `launchctl`; only the user installs the real job.
+
+## Web UI (phase 3, item C)
+
+`ui/` is a SvelteKit app (adapter-node, runes, Tailwind 4, svelte-hero-icons) that imports
+`core` on the server. Look and components follow mphotos-svelte (class-based dark mode set
+before first paint, sticky navbar, Button with explicit class maps); the server setup follows cv.
+
+- `pnpm ui:build`, then `mreviewer ui [--port 4319] [--no-open]` runs `ui/build` on 127.0.0.1
+  with a fresh per-launch token and opens `…/?token=…`. `pnpm --filter @mreviewer/ui dev` prints
+  its own token link.
+- Security (`ui/src/lib/server/security.ts`, applied in `hooks.server.ts`): only loopback `Host`
+  headers (no DNS rebinding); the URL token is swapped for an httpOnly, SameSite=Strict cookie
+  and stripped from the address; anything but GET/HEAD needs the page's own `Origin`. Responses
+  are `no-store` and not frameable.
+- Drafts, notes and proposal diffs contain text from PRs and from the agent: render them as text,
+  never with `{@html}`.
+- Pages: overview (scheduler, last poll, queue, failed heads, recent runs, repos), drafts (read,
+  edit while unposted, preview the GitHub review, post), proposals (notes, per-file diffs,
+  approve per file or all, reject). All writes go through core, except saving an edited draft,
+  which must still parse.
+- Tests: `ui/` runs its own Vitest (jsdom for `*.svelte.test.ts`, node for the rest); the root
+  `pnpm test` and `pnpm typecheck` (svelte-check) include it.

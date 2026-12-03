@@ -7,22 +7,27 @@
 		"node": ">=24"
 	},
 	"scripts": {
+		"dev": "pnpm --filter @mreviewer/ui dev",
 		"check": "pnpm typecheck && pnpm lint && pnpm test",
-		"typecheck": "tsc --noEmit",
+		"typecheck": "tsc --noEmit && pnpm --filter @mreviewer/ui check:svelte",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
-		"test": "vitest run --exclude='**/*.integration.test.ts'",
-		"test:watch": "vitest --exclude='**/*.integration.test.ts'",
-		"test:integration": "vitest run integration",
-		"mreviewer": "node cli/src/main.ts"
+		"test": "vitest run --exclude='**/*.integration.test.ts' --exclude='ui/**' && pnpm --filter @mreviewer/ui test",
+		"test:watch": "vitest --exclude='**/*.integration.test.ts' --exclude='ui/**'",
+		"test:integration": "vitest run integration --exclude='ui/**'",
+		"mreviewer": "node cli/src/main.ts",
+		"ui:build": "pnpm --filter @mreviewer/ui build"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@types/node": "^24.19.2",
 		"eslint": "^10.14.0",
 		"eslint-config-prettier": "^10.1.8",
+		"eslint-plugin-svelte": "^3.24.1",
 		"globals": "^17.14.0",
 		"prettier": "^3.9.10",
+		"prettier-plugin-svelte": "^4.2.0",
+		"prettier-plugin-tailwindcss": "^0.8.1",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.72.1",
 		"vitest": "^5.1.0"

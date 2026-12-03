@@ -92,6 +92,9 @@ const noPoll: Deps['pollOnce'] = async () => {
 const noQueue: Deps['queue'] = async () => {
 	throw new Error('unexpected queue');
 };
+const noUi: Deps['ui'] = async () => {
+	throw new Error('unexpected ui');
+};
 const noScheduler: Deps['scheduler'] = {
 	install: unexpected,
 	uninstall: unexpected,
@@ -157,6 +160,7 @@ describe('mreviewer CLI', () => {
 			pollOnce: noPoll,
 			queue: noQueue,
 			scheduler: noScheduler,
+			ui: noUi,
 			proposals: noProposals
 		});
 		expect(code).toBe(0);
@@ -179,6 +183,7 @@ describe('mreviewer CLI', () => {
 			pollOnce: noPoll,
 			queue: noQueue,
 			scheduler: noScheduler,
+			ui: noUi,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -197,6 +202,7 @@ describe('mreviewer CLI', () => {
 			pollOnce: noPoll,
 			queue: noQueue,
 			scheduler: noScheduler,
+			ui: noUi,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -223,6 +229,7 @@ describe('mreviewer post', () => {
 				pollOnce: noPoll,
 				queue: noQueue,
 				scheduler: noScheduler,
+				ui: noUi,
 				proposals: noProposals,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
@@ -363,6 +370,7 @@ describe('mreviewer bootstrap', () => {
 		pollOnce: noPoll,
 		queue: noQueue,
 		scheduler: noScheduler,
+		ui: noUi,
 		proposals: noProposals
 	});
 
@@ -458,6 +466,7 @@ describe('mreviewer bootstrap --stack', () => {
 		pollOnce: noPoll,
 		queue: noQueue,
 		scheduler: noScheduler,
+		ui: noUi,
 		proposals: noProposals
 	});
 
@@ -542,6 +551,7 @@ describe('mreviewer proposals', () => {
 		pollOnce: noPoll,
 		queue: noQueue,
 		scheduler: noScheduler,
+		ui: noUi,
 		proposals: { ...noProposals, ...overrides }
 	});
 
@@ -644,6 +654,7 @@ describe('mreviewer poll and queue', () => {
 		pollOnce: noPoll,
 		queue: noQueue,
 		scheduler: noScheduler,
+		ui: noUi,
 		proposals: noProposals,
 		...over
 	});
@@ -735,6 +746,7 @@ describe('mreviewer scheduler', () => {
 		pollOnce: noPoll,
 		queue: noQueue,
 		scheduler: { ...noScheduler, ...scheduler },
+		ui: noUi,
 		proposals: noProposals
 	});
 
@@ -797,5 +809,47 @@ describe('mreviewer scheduler', () => {
 		expect(c.out).toEqual(['Not installed.']);
 		expect(await run(['scheduler'], capture().io, deps({}))).toBe(1);
 		expect(await run(['scheduler', 'start'], capture().io, deps({}))).toBe(1);
+	});
+});
+
+describe('mreviewer ui', () => {
+	const deps = (ui: Deps['ui']): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
+		scheduler: noScheduler,
+		ui,
+		proposals: noProposals
+	});
+
+	it('starts the UI on the chosen port, and validates it', async () => {
+		let got: { port: number; open: boolean } | undefined;
+		const code = await run(
+			['ui', '--port', '5000', '--no-open'],
+			capture().io,
+			deps(async (o) => {
+				got = { port: o.port, open: o.open };
+				return 0;
+			})
+		);
+		expect(code).toBe(0);
+		expect(got).toEqual({ port: 5000, open: false });
+		expect(await run(['ui', '--port', '80'], capture().io, deps(noUi))).toBe(1);
+	});
+
+	it('says how to build the UI when it is missing', async () => {
+		const c = capture();
+		const code = await run(
+			['ui'],
+			c.io,
+			deps(async () => {
+				throw new Error('The UI is not built yet. Run: pnpm ui:build');
+			})
+		);
+		expect(code).toBe(2);
+		expect(c.err).toEqual(['The UI is not built yet. Run: pnpm ui:build']);
 	});
 });
