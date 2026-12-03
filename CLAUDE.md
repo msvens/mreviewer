@@ -148,3 +148,22 @@ that stack's repos only), then runs the `bootstrap` skill under the same run loc
 - The skill's file formats (conventions with Evidence / Agree / Confidence lines, `repos.yaml`
   keys) are what `proposals.ts` validates: keep `agent/skills/bootstrap/SKILL.md` step 5 and
   `proposedRepoSchema` in step.
+
+## Poll and queue (phase 3, item A)
+
+`mreviewer poll` (`core/src/poll/`) is what the scheduler runs. Polls never overlap
+(`state/poll.lock`); each review takes the run lock as usual.
+
+- Queue: open, non-draft PRs of configured repos (`paused` repos skipped; bots only with
+  `review_bots`). One file per PR in `state/queue/`; a new head replaces the item and restarts its
+  `settle_minutes`, measured from when poll first saw the head. PRs that close, go back to draft
+  or leave config.yaml are dropped; a GitHub error leaves that repo's queue alone.
+- `state/reviewed.json`: the last head reviewed per PR, keyed by lower-case ref. Every clean
+  review records itself there (`reviewPr`, so reviews by hand count too); writes re-read and merge
+  one entry. Poll records heads that failed `MAX_ATTEMPTS` (3) times.
+- Draining: up to `max_reviews_per_poll`, outside `quiet_hours`, unless `state/poll.json` has a
+  `pausedUntil`. A failure retries with doubling backoff (30 min first). A usage limit (429 or
+  "usage limit" text, with the reset time when given) pauses the queue without counting an
+  attempt. A run lock held by a review by hand stops draining until the next poll.
+- Notifications (`notify: macos`, through osascript with arguments, never script text): draft
+  ready, posted, failed, usage limit, and the token expiring within 14 days (once a day).

@@ -41,7 +41,11 @@ const repoSchema = z.strictObject({
 	 */
 	allow_localhost: z.boolean().default(false),
 	/** Post reviews of trusted authors' PRs without approval. Default: review.auto_post. */
-	auto_post: z.boolean().optional()
+	auto_post: z.boolean().optional(),
+	/** Queue PRs by bots (dependabot, renovate, …) too. */
+	review_bots: z.boolean().default(false),
+	/** Poll skips the repo; `mreviewer review` still works. */
+	paused: z.boolean().default(false)
 });
 
 const reviewSchema = z.strictObject({
@@ -78,6 +82,10 @@ export const configSchema = z.strictObject({
 		.string()
 		.regex(/^\d{2}:\d{2}-\d{2}:\d{2}$/, 'must be HH:MM-HH:MM')
 		.optional(),
+	/** A new PR head waits this long after poll first sees it, so a burst of pushes gets one review. */
+	settle_minutes: z.number().min(0).default(10),
+	/** Reviews started per poll at most; the rest wait for the next poll. */
+	max_reviews_per_poll: z.number().int().positive().default(5),
 	review: reviewSchema.prefault({}),
 	bootstrap: bootstrapSchema.prefault({}),
 	notify: z.enum(['macos', 'none']).default('macos'),

@@ -14,7 +14,16 @@ import {
 	gatherBootstrap,
 	instancePaths,
 	listProposals,
+	type PollOptions,
+	type PollResult,
+	pollOnce,
+	type PollState,
 	type Proposal,
+	type QueueItem,
+	readPollState,
+	readQueue,
+	readReviewed,
+	type Reviewed,
 	ProposalError,
 	rejectProposal,
 	resolveHome,
@@ -53,6 +62,12 @@ Commands:
       --months <n>                 History window in months (default 12)
       --model <id>                 Override bootstrap.model from config.yaml
 
+  poll                             Queue new and updated PRs of your repos, then review those that
+                                   have settled (what the scheduler runs)
+      --no-review                  Only update the queue
+
+  queue                            Show the review queue and whether it is paused
+
   proposals                        List proposals in state/proposals/, newest first
   proposals show <id>              Show a proposal's notes and its diff against config/
   proposals approve <id> [file…]   Apply its files to config/ (all, or e.g. conventions/go.md)
@@ -74,11 +89,23 @@ export interface Deps {
 	postDraft: (input: string, opts: PostDeps) => Promise<PostOutcome>;
 	gatherBootstrap: (opts: GatherOptions) => Promise<GatherResult>;
 	runBootstrap: (opts: BootstrapOptions) => Promise<BootstrapResult>;
+	pollOnce: (opts: PollOptions) => Promise<PollResult>;
+	queue: () => Promise<{ items: QueueItem[]; state: PollState; reviewed: Reviewed }>;
 	proposals: {
 		list: () => Promise<Proposal[]>;
 		show: (id: string) => Promise<{ proposal: Proposal; notes: string; diffs: FileDiff[] }>;
 		approve: (id: string, files: string[]) => Promise<{ proposal: Proposal; applied: string[] }>;
 		reject: (id: string) => Promise<Proposal>;
+	};
+}
+
+/** The queue, poll state and reviewed heads of the instance at $MREVIEWER_HOME. */
+async function instanceQueue() {
+	const paths = instancePaths(resolveHome());
+	return {
+		items: await readQueue(paths),
+		state: await readPollState(paths),
+		reviewed: await readReviewed(paths)
 	};
 }
 
@@ -258,6 +285,77 @@ export function summarizeBootstrapRun(r: BootstrapResult): string[] {
 	return lines;
 }
 
+/** What one poll did. */
+export function summarizePoll(r: PollResult): string[] {
+	const lines: string[] = [];
+	for (const repo of r.repos) {
+		const what = repo.skipped
+			? 'paused'
+			: repo.error
+				? `ERROR ${repo.error}`
+				: `${repo.open} open${repo.queued.length ? `, queued ${repo.queued.join(', ')}` : ''}`;
+		lines.push(`  ${repo.repo}: ${what}`);
+	}
+	for (const d of r.dropped) lines.push(`  dropped ${d} (closed, draft or no longer configured)`);
+	for (const a of r.reviews) {
+		const detail =
+			a.outcome === 'reviewed'
+				? `${a.status}${a.draftPath ? `  ${a.draftPath}` : ''}`
+				: `${a.outcome}${a.error ? `: ${a.error}` : ''}`;
+		lines.push(`  review ${a.ref}: ${detail}`);
+	}
+	const why: Record<NonNullable<PollResult['notReviewing']>, string> = {
+		disabled: 'queue only (--no-review)',
+		'quiet-hours': 'quiet hours: reviews wait',
+		paused: `paused until ${r.pausedUntil ?? '?'} (usage limit)`,
+		busy: 'another run holds the lock: the rest waits for the next poll',
+		'nothing-ready': 'nothing ready to review'
+	};
+	if (r.notReviewing) lines.push(`  ${why[r.notReviewing]}`);
+	lines.push(`  queue: ${r.queueLength} waiting`);
+	return lines;
+}
+
+async function poll(args: string[], io: Io, deps: Deps): Promise<number> {
+	let parsed;
+	try {
+		parsed = parseArgs({ args, options: { 'no-review': { type: 'boolean' } } });
+	} catch (err) {
+		io.err(`${(err as Error).message}\n\n${USAGE}`);
+		return 1;
+	}
+	try {
+		const r = await deps.pollOnce(parsed.values['no-review'] ? { review: false } : {});
+		io.out(`poll ${r.at}`);
+		for (const line of summarizePoll(r)) io.out(line);
+		const failed = r.repos.some((x) => x.error) || r.reviews.some((x) => x.outcome === 'failed');
+		return failed ? 2 : 0;
+	} catch (err) {
+		const known = err instanceof ConfigError || err instanceof LockBusyError;
+		io.err(known ? (err as Error).message : `Poll failed: ${(err as Error).stack ?? err}`);
+		return 2;
+	}
+}
+
+async function queue(args: string[], io: Io, deps: Deps): Promise<number> {
+	if (args.length > 0) {
+		io.err(`queue takes no arguments\n\n${USAGE}`);
+		return 1;
+	}
+	const { items, state, reviewed } = await deps.queue();
+	if (state.pausedUntil) io.out(`paused until ${state.pausedUntil} (${state.pauseReason ?? '?'})`);
+	io.out(`last poll: ${state.lastPollAt ?? 'never'}`);
+	if (items.length === 0) io.out('queue: empty');
+	for (const i of items) {
+		const retry = i.attempts ? `  attempt ${i.attempts + 1}, last error: ${i.lastError}` : '';
+		io.out(`  ${i.ref}  ${i.headSha.slice(0, 7)}  not before ${i.notBefore}  ${i.title}${retry}`);
+	}
+	const failed = Object.entries(reviewed).filter(([, e]) => e.status === 'failed');
+	for (const [ref, e] of failed)
+		io.out(`  failed ${ref} ${e.headSha.slice(0, 7)}: ${e.error ?? '?'}`);
+	return 0;
+}
+
 async function proposals(args: string[], io: Io, deps: Deps): Promise<number> {
 	const [sub = 'list', id, ...files] = args;
 	const usage = () => {
@@ -383,6 +481,8 @@ export async function run(
 		postDraft,
 		gatherBootstrap,
 		runBootstrap,
+		pollOnce,
+		queue: instanceQueue,
 		proposals: instanceProposals()
 	}
 ): Promise<number> {
@@ -394,6 +494,8 @@ export async function run(
 	if (command === 'post') return post(rest, io, deps);
 	if (command === 'bootstrap') return bootstrap(rest, io, deps);
 	if (command === 'proposals') return proposals(rest, io, deps);
+	if (command === 'poll') return poll(rest, io, deps);
+	if (command === 'queue') return queue(rest, io, deps);
 	if (command !== 'review') {
 		io.err(`Unknown command: ${command}\n\n${USAGE}`);
 		return 1;

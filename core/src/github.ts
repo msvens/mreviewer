@@ -148,6 +148,52 @@ export interface GitHubHistory {
 	reviewActivity(repo: RepoRef, since: string): Promise<ReviewActivity[]>;
 }
 
+/** An open PR as the poller sees it. */
+export interface OpenPr {
+	number: number;
+	title: string;
+	url: string;
+	author: string;
+	/** GitHub marks app and bot accounts; dependabot and renovate are bots. */
+	authorIsBot: boolean;
+	isDraft: boolean;
+	headSha: string;
+}
+
+/** What the poller needs. Apart from GitHub so review stubs needn't implement it. */
+export interface GitHubPoll {
+	openPrs(repo: RepoRef): Promise<OpenPr[]>;
+	/** When the token expires (ISO), from GitHub's response header; undefined if it never does. */
+	tokenExpiry(): Promise<string | undefined>;
+}
+
+/** Most open PRs listed per repo per poll. */
+export const MAX_OPEN_PRS = 100;
+
+/** Map `gh pr list --json` entries. Exported for tests. */
+export function toOpenPrs(items: Json[]): OpenPr[] {
+	return items.map((p) => {
+		const author = (p.author ?? {}) as Json;
+		return {
+			number: num(p.number),
+			title: str(p.title),
+			url: str(p.url),
+			author: str(author.login),
+			authorIsBot: author.is_bot === true || str(author.login).endsWith('[bot]'),
+			isDraft: p.isDraft === true,
+			headSha: str(p.headRefOid)
+		};
+	});
+}
+
+/** The token expiry header from `gh api -i` output, as ISO. Exported for tests. */
+export function parseTokenExpiry(headers: string): string | undefined {
+	const m = /^github-authentication-token-expiration:\s*(.+)$/im.exec(headers);
+	if (!m?.[1]) return undefined;
+	const t = Date.parse(m[1].trim().replace(' UTC', 'Z').replace(' ', 'T'));
+	return Number.isNaN(t) ? undefined : new Date(t).toISOString();
+}
+
 /** PRs whose reviews are fetched one by one; inline and PR comments come in bulk regardless. */
 export const MAX_REVIEWED_PRS = 200;
 /** Lines of diff hunk kept per inline comment: the lines the comment is about come last. */
@@ -291,7 +337,7 @@ export function toReviews(pr: number, items: Json[]): ReviewActivity[] {
 }
 
 /** GitHub via the `gh` CLI, run by core (outside the sandbox) with the reviewer token. */
-export function ghGitHub(token: string): GitHub & GitHubHistory {
+export function ghGitHub(token: string): GitHub & GitHubHistory & GitHubPoll {
 	const env: NodeJS.ProcessEnv = { ...process.env, GH_TOKEN: token, GH_PROMPT_DISABLED: '1' };
 	delete env.GITHUB_TOKEN;
 	const gh = async (args: string[]) =>
@@ -318,6 +364,29 @@ export function ghGitHub(token: string): GitHub & GitHubHistory {
 	const list = async (path: string) =>
 		((await gh(['api', '--paginate', '--slurp', path])) as unknown[]).flatMap((p) => arr(p));
 	return {
+		async openPrs(repo) {
+			const items = (await gh([
+				'pr',
+				'list',
+				'-R',
+				`${repo.owner}/${repo.repo}`,
+				'--state',
+				'open',
+				'--limit',
+				String(MAX_OPEN_PRS),
+				'--json',
+				'number,title,url,author,isDraft,headRefOid'
+			])) as Json[];
+			return toOpenPrs(items);
+		},
+		async tokenExpiry() {
+			// -i prints headers then the body; only the headers matter.
+			const { stdout } = await execFileAsync('gh', ['api', '-i', 'rate_limit'], {
+				env,
+				maxBuffer: 1024 * 1024
+			});
+			return parseTokenExpiry(stdout);
+		},
 		async viewer() {
 			return login(await gh(['api', 'user']));
 		},
