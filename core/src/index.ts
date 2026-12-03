@@ -50,6 +50,7 @@ export {
 export {
 	type GatherOptions,
 	type GatherResult,
+	gather,
 	gatherBootstrap,
 	type RepoHistorySummary,
 	windowStart
@@ -74,7 +75,30 @@ export {
 	type RepoInventory,
 	type StackInfo
 } from './bootstrap/inventory.ts';
+export {
+	BootstrapError,
+	type BootstrapOptions,
+	type BootstrapResult,
+	buildBootstrapPrompt,
+	ownedStacks,
+	runBootstrap
+} from './bootstrap/run.ts';
 export { AGENT_DIR, ENGINE_ROOT } from './engine.ts';
+export {
+	approveProposal,
+	collectProposal,
+	type FileDiff,
+	listProposals,
+	loadProposal,
+	mergeRepos,
+	parseProposedRepos,
+	type Proposal,
+	ProposalError,
+	type ProposalFile,
+	proposalDir,
+	rejectProposal,
+	showProposal
+} from './proposals.ts';
 export {
 	DEFAULT_HOME_DIRNAME,
 	HOME_ENV,
@@ -91,6 +115,8 @@ export {
 	parseConfig,
 	isTrustedAuthor,
 	projectsRoot,
+	type ProposedRepo,
+	proposedRepoSchema,
 	type PostMode,
 	postMode,
 	type RepoConfig,

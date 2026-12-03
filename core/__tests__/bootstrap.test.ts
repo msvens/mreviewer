@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { gatherBootstrap, windowStart } from '../src/bootstrap/gather.ts';
 import { fixCommits, fixKind, parseLog, prFromSubject } from '../src/bootstrap/history.ts';
 import {
@@ -43,6 +43,9 @@ const commit = async (
 		GIT_AUTHOR_EMAIL: email
 	});
 };
+
+// Each test builds real git repos: slow under a full parallel run.
+vi.setConfig({ testTimeout: 30_000 });
 
 let root: string;
 beforeEach(async () => {

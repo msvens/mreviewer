@@ -18,6 +18,11 @@ review:
   auto_post: false
   # post_prefix: '🤖 **mreviewer**: automated review, generated with Claude.' # first line of each review
 
+bootstrap: # `mreviewer bootstrap --stack <stack>`: drafts conventions as proposals
+  # model: claude-opus-5-5 # default: review.model
+  max_turns: 200
+  timeout_minutes: 60
+
 notify: macos # macos | none
 
 repos:

@@ -62,6 +62,14 @@ const reviewSchema = z.strictObject({
 		.default('🤖 **mreviewer**: automated review, generated with Claude.')
 });
 
+/** Bootstrap runs read many repos: more turns and time than a review. */
+const bootstrapSchema = z.strictObject({
+	/** Default: review.model. */
+	model: z.string().min(1).optional(),
+	max_turns: z.number().int().positive().default(200),
+	timeout_minutes: z.number().positive().default(60)
+});
+
 export const configSchema = z.strictObject({
 	projects_root: z.string().min(1),
 	scheduler: z.enum(['launchd', 'ui']).default('launchd'),
@@ -71,12 +79,26 @@ export const configSchema = z.strictObject({
 		.regex(/^\d{2}:\d{2}-\d{2}:\d{2}$/, 'must be HH:MM-HH:MM')
 		.optional(),
 	review: reviewSchema.prefault({}),
+	bootstrap: bootstrapSchema.prefault({}),
 	notify: z.enum(['macos', 'none']).default('macos'),
 	repos: z.array(repoSchema).default([])
 });
 
 export type Config = z.infer<typeof configSchema>;
 export type RepoConfig = z.infer<typeof repoSchema>;
+
+/**
+ * The repo keys a bootstrap proposal may set. Never run_checks, trusted_authors or auto_post: those
+ * decide whether PR code runs and whether reviews post without approval, so only you set them.
+ */
+export const proposedRepoSchema = z.strictObject({
+	name: repoSchema.shape.name,
+	path: repoSchema.shape.path,
+	stack: repoSchema.shape.stack,
+	role: z.enum(['active', 'maintained', 'stale']),
+	authority: z.boolean()
+});
+export type ProposedRepo = z.infer<typeof proposedRepoSchema>;
 
 export class ConfigError extends Error {
 	constructor(message: string) {
