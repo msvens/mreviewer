@@ -231,6 +231,7 @@ export async function reviewPr(input: string, opts: ReviewOptions = {}): Promise
 				paths,
 				runId,
 				model,
+				stack: repo.stack,
 				maxTurns: config.review.max_turns,
 				timeoutMs: config.review.timeout_minutes * 60_000,
 				...(opts.claudeBin && { claudeBin: opts.claudeBin }),

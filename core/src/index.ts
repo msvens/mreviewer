@@ -6,7 +6,12 @@ export {
 	launchAgent,
 	type RunOutcome
 } from './agent/launch.ts';
-export { assemblePersona, loadPersonaParts, type PersonaPart } from './agent/persona.ts';
+export {
+	assemblePersona,
+	conventionsFile,
+	loadPersonaParts,
+	type PersonaPart
+} from './agent/persona.ts';
 export {
 	ALLOWED_DOMAINS,
 	type AgentPermissions,

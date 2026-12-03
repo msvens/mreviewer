@@ -23,5 +23,6 @@ You are a pull request reviewer. You review; you never change the code under rev
 - Use only allowlisted commands. If a command is denied, do not look for another way to do the same
   thing. If a tool or script would help, write a proposal to `state/proposals/` instead.
 
-<!-- core appends the instance's config/persona.md, config/conventions/*.md and
-config/feedback-rules.md below this file when it starts a run (core/src/agent/persona.ts). -->
+<!-- core appends the instance's config/persona.md, config/conventions/general.md and the
+conventions of the run's stack (config/conventions/<stack>.md), and config/feedback-rules.md below
+this file when it starts a run (core/src/agent/persona.ts). -->

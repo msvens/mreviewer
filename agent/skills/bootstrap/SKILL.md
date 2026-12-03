@@ -37,7 +37,8 @@ How to use your tools:
 - Bash allows `git -C <repo> log|show|diff|blame|status` and the read-only commands `cat`, `head`,
   `tail`, `wc`, `ls`, `nl`, `sed -n`, `grep`, `cut`, `sort`, `uniq`, `tr`, `echo` and `cd`. Chains
   and pipes of these work. Anything else is denied, and so is a whole chain if any part of it is.
-  Shell variables are denied: write the paths out.
+  Shell variables, `for`/`while` loops and `$(…)` are denied: write each command and path out, one
+  call per repo if needed.
 - Claude Code refuses `cd` followed by git or by a `>` redirect: run git as `git -C <repo>` and
   use absolute paths.
 - Keep output small (`| head`, one file at a time). Output too large for the reply is lost.
@@ -83,6 +84,15 @@ Propose a rule only when all of these hold:
   pattern in two or more places or repos.
 - **Current.** It matches recent code. If older code does it differently, the recent way wins; note
   the old way only if it still appears in new code.
+- **Not already in one repo's own docs.** A review reads the repo's own `CLAUDE.md`, `AGENTS.md` and
+  `README` every time, so a rule that one repo documents and only that repo has needs no copy here.
+  Propose a documented rule only when two or more repos share it (then it is a cross-repo
+  convention), or when code shows a pattern the docs do not state. List the rest under "Documented
+  in the repo" in `notes.md`, one line each.
+- **About how code is written, not a snapshot.** Repos, versions and layouts change. Prefer
+  patterns ("route-param loads re-run on param change") over facts that go stale (version numbers,
+  file inventories, counts, port numbers). A rule that names a file or library should still hold
+  when the code around it grows.
 
 Confidence:
 
@@ -94,7 +104,7 @@ Confidence:
 When repos **disagree**, do not pick one and do not average: put both sides under "Conflicts" for
 the user to decide, with evidence for each.
 
-Aim for the rules that matter most, roughly 10 to 30. There is no quota: a short file of solid
+Aim for the rules that matter most, roughly 5 to 20. There is no quota: a short file of solid
 rules beats a long one.
 
 ## 4. Learn from history
@@ -177,6 +187,9 @@ Write `<Proposal directory>/notes.md` for the user, who reads it before approvin
 
 ## Conflicts
 - <copy of the conflicts, with your read of which side is current>
+
+## Documented in the repo
+- <owner/repo>: <rule its own docs state, which reviews read there>
 
 ## Bug patterns
 - <fixes that followed PRs, and what kind of mistake they repaired>

@@ -92,6 +92,18 @@ const run = (mode: string, extra: object = {}) =>
 	});
 
 describe('reviewPr', () => {
+	it('gives the agent the conventions of the repo stack only', async () => {
+		await mkdir(paths.config.conventions, { recursive: true });
+		await writeFile(join(paths.config.conventions, 'general.md'), 'GENERAL-RULES');
+		await writeFile(join(paths.config.conventions, 'ts.md'), 'TS-RULES');
+		await writeFile(join(paths.config.conventions, 'go.md'), 'GO-RULES');
+		const r = await run('draft');
+		const persona = await readFile(join(r.outcome.runDir, 'system-prompt.md'), 'utf8');
+		expect(persona).toContain('GENERAL-RULES');
+		expect(persona).toContain('TS-RULES');
+		expect(persona).not.toContain('GO-RULES');
+	});
+
 	it('runs the agent on a prepared worktree and writes the draft, then cleans up', async () => {
 		const refs = sh(fx.local, 'for-each-ref');
 		const r = await run('draft');
