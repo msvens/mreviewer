@@ -309,6 +309,26 @@ describe('pollOnce: reviewing', () => {
 		expect(reviewed).toEqual([]);
 	});
 
+	it('stops on abort (logout, uninstall): the PR stays queued and no attempt is used', async () => {
+		const controller = new AbortController();
+		const r = await poll({
+			signal: controller.signal,
+			reviewPr: async (ref: string) => {
+				reviewed.push(ref);
+				controller.abort();
+				return {
+					...(await fakeReview('o/a#none')),
+					outcome: outcome({ aborted: true, exitCode: null })
+				};
+			}
+		});
+		expect(reviewed[0]).toBe('o/a#1');
+		expect(r.reviews).toEqual([]);
+		const queue = await readQueue(paths);
+		expect(queue).toHaveLength(3);
+		expect(queue.every((i) => i.attempts === 0)).toBe(true);
+	});
+
 	it('notifies a posted review with its URL', async () => {
 		reviewMode = () => 'posted';
 		await poll();

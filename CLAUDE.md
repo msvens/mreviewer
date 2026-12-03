@@ -167,3 +167,20 @@ that stack's repos only), then runs the `bootstrap` skill under the same run loc
   attempt. A run lock held by a review by hand stops draining until the next poll.
 - Notifications (`notify: macos`, through osascript with arguments, never script text): draft
   ready, posted, failed, usage limit, and the token expiring within 14 days (once a day).
+
+## launchd scheduler (phase 3, item B)
+
+`mreviewer scheduler install | uninstall | status` (`core/src/scheduler/launchd.ts`) manages the
+LaunchAgent `~/Library/LaunchAgents/mreviewer.poll.plist`, used when config.yaml has
+`scheduler: launchd`.
+
+- The job runs `node <engine>/cli/src/main.ts poll` at login and every `poll_interval_minutes`,
+  with `MREVIEWER_HOME` set and stdout/stderr to `state/logs/poll.log`. launchd never starts a
+  second copy while one runs; `state/poll.lock` covers manual polls.
+- launchd's PATH is minimal, so install writes one: node's directory and those of `claude`, `gh`
+  and `git` as found at install time, then the system default. Paths are absolute (nvm): after a
+  node upgrade `status` reports the missing program; run `install` again.
+- launchd stops the job with SIGTERM (logout, shutdown, uninstall). `cli/src/main.ts` turns
+  SIGTERM and SIGINT into an abort signal: the review in flight stops `claude`, removes its
+  worktree and stays queued without using an attempt.
+- Tests use a fake `launchctl`; only the user installs the real job.

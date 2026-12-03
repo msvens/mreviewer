@@ -13,7 +13,13 @@ import {
 	type GatherResult,
 	gatherBootstrap,
 	instancePaths,
+	type InstallResult,
+	installScheduler,
 	listProposals,
+	SchedulerError,
+	type SchedulerStatus,
+	schedulerStatus,
+	uninstallScheduler,
 	type PollOptions,
 	type PollResult,
 	pollOnce,
@@ -68,6 +74,11 @@ Commands:
 
   queue                            Show the review queue and whether it is paused
 
+  scheduler install                Run poll every poll_interval_minutes and at login (launchd);
+                                   run again after upgrading node or changing the interval
+  scheduler uninstall              Stop and remove the launchd job
+  scheduler status                 Whether the job is loaded, its last exit, the last poll
+
   proposals                        List proposals in state/proposals/, newest first
   proposals show <id>              Show a proposal's notes and its diff against config/
   proposals approve <id> [file…]   Apply its files to config/ (all, or e.g. conventions/go.md)
@@ -91,6 +102,11 @@ export interface Deps {
 	runBootstrap: (opts: BootstrapOptions) => Promise<BootstrapResult>;
 	pollOnce: (opts: PollOptions) => Promise<PollResult>;
 	queue: () => Promise<{ items: QueueItem[]; state: PollState; reviewed: Reviewed }>;
+	scheduler: {
+		install: () => Promise<InstallResult>;
+		uninstall: () => Promise<{ removed: boolean; plistPath: string }>;
+		status: () => Promise<SchedulerStatus>;
+	};
 	proposals: {
 		list: () => Promise<Proposal[]>;
 		show: (id: string) => Promise<{ proposal: Proposal; notes: string; diffs: FileDiff[] }>;
@@ -316,7 +332,7 @@ export function summarizePoll(r: PollResult): string[] {
 	return lines;
 }
 
-async function poll(args: string[], io: Io, deps: Deps): Promise<number> {
+async function poll(args: string[], io: Io, deps: Deps, signal?: AbortSignal): Promise<number> {
 	let parsed;
 	try {
 		parsed = parseArgs({ args, options: { 'no-review': { type: 'boolean' } } });
@@ -325,7 +341,10 @@ async function poll(args: string[], io: Io, deps: Deps): Promise<number> {
 		return 1;
 	}
 	try {
-		const r = await deps.pollOnce(parsed.values['no-review'] ? { review: false } : {});
+		const r = await deps.pollOnce({
+			...(parsed.values['no-review'] && { review: false }),
+			...(signal && { signal })
+		});
 		io.out(`poll ${r.at}`);
 		for (const line of summarizePoll(r)) io.out(line);
 		const failed = r.repos.some((x) => x.error) || r.reviews.some((x) => x.outcome === 'failed');
@@ -333,6 +352,49 @@ async function poll(args: string[], io: Io, deps: Deps): Promise<number> {
 	} catch (err) {
 		const known = err instanceof ConfigError || err instanceof LockBusyError;
 		io.err(known ? (err as Error).message : `Poll failed: ${(err as Error).stack ?? err}`);
+		return 2;
+	}
+}
+
+async function scheduler(args: string[], io: Io, deps: Deps): Promise<number> {
+	const [sub, ...extra] = args;
+	if (!sub || extra.length > 0 || !['install', 'uninstall', 'status'].includes(sub)) {
+		io.err(`scheduler takes install, uninstall or status\n\n${USAGE}`);
+		return 1;
+	}
+	try {
+		if (sub === 'install') {
+			const r = await deps.scheduler.install();
+			io.out(`${r.replaced ? 'Reinstalled' : 'Installed'} ${r.plistPath}`);
+			io.out(`  poll runs now and every ${r.intervalMinutes} minutes; log: ${r.logPath}`);
+			io.out(`  PATH: ${r.path}`);
+			return 0;
+		}
+		if (sub === 'uninstall') {
+			const r = await deps.scheduler.uninstall();
+			io.out(r.removed ? `Removed ${r.plistPath}` : 'Not installed.');
+			return 0;
+		}
+		const s = await deps.scheduler.status();
+		if (!s.installed) {
+			io.out('Not installed: mreviewer scheduler install');
+			return s.loaded ? 2 : 0;
+		}
+		io.out(`installed: ${s.plistPath}`);
+		io.out(
+			`loaded:    ${s.loaded ? `yes (${s.state ?? '?'}, last exit ${s.lastExitCode ?? '?'})` : 'NO: mreviewer scheduler install'}`
+		);
+		io.out(
+			`last poll: ${s.lastPollAt ?? 'never'}${s.pausedUntil ? `, paused until ${s.pausedUntil}` : ''}`
+		);
+		io.out(`queue:     ${s.queueLength} waiting`);
+		io.out(`log:       ${s.logPath}`);
+		for (const p of s.missingPrograms)
+			io.err(`missing: ${p} (moved or upgraded?): run mreviewer scheduler install again`);
+		return s.loaded && s.missingPrograms.length === 0 ? 0 : 2;
+	} catch (err) {
+		const known = err instanceof SchedulerError || err instanceof ConfigError;
+		io.err(known ? (err as Error).message : `scheduler failed: ${(err as Error).stack ?? err}`);
 		return 2;
 	}
 }
@@ -407,7 +469,12 @@ async function proposals(args: string[], io: Io, deps: Deps): Promise<number> {
 	}
 }
 
-async function bootstrap(args: string[], io: Io, deps: Deps): Promise<number> {
+async function bootstrap(
+	args: string[],
+	io: Io,
+	deps: Deps,
+	signal?: AbortSignal
+): Promise<number> {
 	let parsed;
 	try {
 		parsed = parseArgs({
@@ -436,6 +503,7 @@ async function bootstrap(args: string[], io: Io, deps: Deps): Promise<number> {
 		}
 		const r = await deps.runBootstrap({
 			stack,
+			...(signal && { signal }),
 			...(months && { months }),
 			...(model && { model })
 		});
@@ -483,8 +551,15 @@ export async function run(
 		runBootstrap,
 		pollOnce,
 		queue: instanceQueue,
+		scheduler: {
+			install: () => installScheduler(),
+			uninstall: () => uninstallScheduler(),
+			status: () => schedulerStatus()
+		},
 		proposals: instanceProposals()
-	}
+	},
+	/** Aborted on SIGTERM/SIGINT: a review in flight stops and cleans up its worktree. */
+	signal?: AbortSignal
 ): Promise<number> {
 	const [command, ...rest] = argv;
 	if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -492,10 +567,11 @@ export async function run(
 		return command ? 0 : 1;
 	}
 	if (command === 'post') return post(rest, io, deps);
-	if (command === 'bootstrap') return bootstrap(rest, io, deps);
+	if (command === 'bootstrap') return bootstrap(rest, io, deps, signal);
 	if (command === 'proposals') return proposals(rest, io, deps);
-	if (command === 'poll') return poll(rest, io, deps);
+	if (command === 'poll') return poll(rest, io, deps, signal);
 	if (command === 'queue') return queue(rest, io, deps);
+	if (command === 'scheduler') return scheduler(rest, io, deps);
 	if (command !== 'review') {
 		io.err(`Unknown command: ${command}\n\n${USAGE}`);
 		return 1;
@@ -520,6 +596,7 @@ export async function run(
 
 	try {
 		const result = await deps.reviewPr(ref, {
+			...(signal && { signal }),
 			...(parsed.values.model && { model: parsed.values.model }),
 			...(parsed.values['keep-worktree'] && { keepWorktree: true })
 		});

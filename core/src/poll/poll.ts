@@ -46,6 +46,8 @@ export interface PollOptions {
 	reviewPr?: (ref: string, opts: ReviewOptions) => Promise<ReviewResult>;
 	notify?: Notifier;
 	now?: () => Date;
+	/** Stops the review in flight (its worktree is cleaned up) and starts no more. */
+	signal?: AbortSignal;
 }
 
 export interface RepoPoll {
@@ -146,7 +148,18 @@ export async function pollOnce(opts: PollOptions = {}): Promise<PollResult> {
 		} else {
 			delete state.pausedUntil;
 			delete state.pauseReason;
-			await drain({ paths, config, github, reviewed, state, notify, review, now, result });
+			await drain({
+				paths,
+				config,
+				github,
+				reviewed,
+				state,
+				notify,
+				review,
+				now,
+				result,
+				...(opts.signal && { signal: opts.signal })
+			});
 		}
 
 		await writePollState(paths, state);
@@ -274,6 +287,7 @@ interface DrainInput {
 	review: (ref: string, opts: ReviewOptions) => Promise<ReviewResult>;
 	now: () => Date;
 	result: PollResult;
+	signal?: AbortSignal;
 }
 
 async function drain(d: DrainInput): Promise<void> {
@@ -288,9 +302,13 @@ async function drain(d: DrainInput): Promise<void> {
 	}
 
 	for (const item of ready) {
+		if (d.signal?.aborted) return;
 		let r: ReviewResult;
 		try {
-			r = await d.review(item.ref, { github: d.github });
+			r = await d.review(item.ref, {
+				github: d.github,
+				...(d.signal && { signal: d.signal })
+			});
 		} catch (err) {
 			if (isBusy(err)) {
 				// A review started by hand holds the run lock: try again next poll.
@@ -306,6 +324,9 @@ async function drain(d: DrainInput): Promise<void> {
 			await failed(d, item, firstLine(err));
 			continue;
 		}
+
+		// Stopped from outside (logout, uninstall): not the PR's fault, it stays queued as it was.
+		if (r.outcome.aborted || d.signal?.aborted) return;
 
 		const limit = usageLimit(r.outcome);
 		if (limit) {
