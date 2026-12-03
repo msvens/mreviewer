@@ -139,6 +139,12 @@ that stack's repos only), then runs the `bootstrap` skill under the same run loc
   `config.yaml`; if anything fails, nothing is written. Writes are atomic.
 - `mreviewer proposals [list] | show <id> | approve <id> [file…] | reject <id>`; ids match by unique
   prefix. Approval is the only way anything reaches `config/`.
+- A run's persona gets `conventions/general.md` plus `conventions/<stack>.md` for its stack only
+  (the reviewed repo's `stack` in config.yaml, or the stack being bootstrapped), never other
+  stacks' files.
+- The skill proposes few, lasting rules: cross-repo conventions and patterns the code shows but
+  docs don't state. Rules one repo's own `CLAUDE.md` already states stay out, since reviews read
+  that file anyway. The rules live only in the user's instance and are revised by later runs.
 - The skill's file formats (conventions with Evidence / Agree / Confidence lines, `repos.yaml`
   keys) are what `proposals.ts` validates: keep `agent/skills/bootstrap/SKILL.md` step 5 and
   `proposedRepoSchema` in step.

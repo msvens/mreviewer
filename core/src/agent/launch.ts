@@ -38,6 +38,8 @@ export interface LaunchOptions {
 	tools?: readonly string[];
 	readDirs?: string[];
 	extraAllow?: string[];
+	/** Stack whose conventions go into the persona, besides general.md. */
+	stack?: string;
 	signal?: AbortSignal;
 	claudeBin?: string;
 	runId?: string;
@@ -121,7 +123,10 @@ export async function launchAgent(opts: LaunchOptions): Promise<RunOutcome> {
 		...(opts.extraAllow && { extraAllow: opts.extraAllow })
 	});
 	await writeFile(files.settings, `${JSON.stringify(settings, null, '\t')}\n`);
-	await writeFile(files.persona, assemblePersona(await loadPersonaParts(agentDir, opts.paths)));
+	await writeFile(
+		files.persona,
+		assemblePersona(await loadPersonaParts(agentDir, opts.paths, opts.stack))
+	);
 
 	const args = buildClaudeArgs({
 		prompt: opts.prompt,

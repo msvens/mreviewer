@@ -19,16 +19,20 @@ describe('loadPersonaParts', () => {
 		expect(parts.map((p) => p.source)).toEqual(['agent/persona.md']);
 	});
 
-	it('appends persona, conventions (sorted, README skipped) and feedback rules in that order', async () => {
+	const withConfig = async () => {
 		const paths = instancePaths(join(dir, 'inst'));
 		await mkdir(paths.config.conventions, { recursive: true });
 		await writeFile(paths.config.persona, 'MINE');
 		await writeFile(join(paths.config.conventions, 'sveltekit.md'), 'SVELTE');
+		await writeFile(join(paths.config.conventions, 'go.md'), 'GO');
 		await writeFile(join(paths.config.conventions, 'general.md'), 'GENERAL');
 		await writeFile(join(paths.config.conventions, 'README.md'), 'DOCS');
 		await writeFile(paths.config.feedbackRules, 'RULES');
+		return paths;
+	};
 
-		const parts = await loadPersonaParts(join(dir, 'agent'), paths);
+	it('appends persona, general and the stack conventions, then feedback rules', async () => {
+		const parts = await loadPersonaParts(join(dir, 'agent'), await withConfig(), 'SvelteKit');
 		expect(parts.map((p) => p.source)).toEqual([
 			'agent/persona.md',
 			'config/persona.md',
@@ -39,7 +43,22 @@ describe('loadPersonaParts', () => {
 		const text = assemblePersona(parts);
 		expect(text.indexOf('BASE')).toBeLessThan(text.indexOf('MINE'));
 		expect(text.indexOf('GENERAL')).toBeLessThan(text.indexOf('SVELTE'));
+		// Other stacks' rules and the README never reach the prompt.
+		expect(text).not.toContain('GO');
 		expect(text).not.toContain('DOCS');
+	});
+
+	it('uses general conventions only for a stack without its own file, or no stack', async () => {
+		const paths = await withConfig();
+		for (const stack of ['rust', undefined]) {
+			const parts = await loadPersonaParts(join(dir, 'agent'), paths, stack);
+			expect(parts.map((p) => p.source)).toEqual([
+				'agent/persona.md',
+				'config/persona.md',
+				'config/conventions/general.md',
+				'config/feedback-rules.md'
+			]);
+		}
 	});
 });
 

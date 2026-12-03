@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { InstancePaths } from '../home.ts';
 
@@ -25,14 +25,20 @@ async function readIfExists(path: string): Promise<string | undefined> {
 	}
 }
 
+/** File name of a stack's conventions: conventions/<stack>.md, lower case. */
+export const conventionsFile = (stack: string) => `${stack.toLowerCase()}.md`;
+
 /**
- * The engine's base persona, then the instance's approved knowledge: persona overrides,
- * conventions (one file per stack, sorted; README.md is documentation, not rules), feedback rules.
- * Missing instance files are skipped.
+ * The engine's base persona, then the instance's approved knowledge: persona overrides, the
+ * conventions that apply to this run (general.md, then the stack's own file), feedback rules.
+ * Other stacks' conventions are left out: a Go review gets no Svelte rules. Missing instance
+ * files are skipped.
  */
 export async function loadPersonaParts(
 	agentDir: string,
-	paths: InstancePaths
+	paths: InstancePaths,
+	/** The stack of the repo under review (config.yaml `stack`), or the stack being bootstrapped. */
+	stack?: string
 ): Promise<PersonaPart[]> {
 	const base = await readFile(join(agentDir, 'persona.md'), 'utf8');
 	const parts: PersonaPart[] = [{ title: 'Base persona', source: 'agent/persona.md', body: base }];
@@ -41,16 +47,10 @@ export async function loadPersonaParts(
 	if (persona)
 		parts.push({ title: 'Persona overrides', source: 'config/persona.md', body: persona });
 
-	let conventionFiles: string[] = [];
-	try {
-		conventionFiles = (await readdir(paths.config.conventions))
-			.filter((f) => f.endsWith('.md') && f.toLowerCase() !== 'readme.md')
-			.sort();
-	} catch (err) {
-		if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-	}
-	for (const file of conventionFiles) {
-		const body = await readFile(join(paths.config.conventions, file), 'utf8');
+	const conventionFiles = ['general.md', ...(stack ? [conventionsFile(stack)] : [])];
+	for (const file of new Set(conventionFiles)) {
+		const body = await readIfExists(join(paths.config.conventions, file));
+		if (body === undefined) continue;
 		parts.push({
 			title: `Conventions: ${file.replace(/\.md$/, '')}`,
 			source: `config/conventions/${file}`,

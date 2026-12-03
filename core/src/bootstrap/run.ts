@@ -116,6 +116,7 @@ export async function runBootstrap(opts: BootstrapOptions): Promise<BootstrapRes
 			paths,
 			runId: gathered.runId,
 			model,
+			stack,
 			maxTurns: config.bootstrap.max_turns,
 			timeoutMs: config.bootstrap.timeout_minutes * 60_000,
 			// The agent reads your checkouts, never writes them; local secret files stay hidden.
