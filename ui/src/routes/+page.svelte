@@ -1,9 +1,10 @@
 <script lang="ts">
+	import { enhance } from '$app/forms';
 	import Section from '$lib/components/layout/Section.svelte';
 	import StatusBadge from '$lib/components/overview/StatusBadge.svelte';
 	import { duration, when } from '$lib/format';
 
-	let { data } = $props();
+	let { data, form } = $props();
 
 	let scheduler = $derived.by(() => {
 		const s = data.status;
@@ -98,6 +99,9 @@
 </Section>
 
 <Section title="Repos">
+	{#if form?.error}
+		<p class="mb-2 rounded bg-red-50 p-3 text-sm dark:bg-red-900/30" role="alert">{form.error}</p>
+	{/if}
 	<ul class="divide-y divide-gray-200 text-sm dark:divide-gray-700">
 		{#each data.repos as repo (repo.name)}
 			<li class="flex flex-wrap items-center gap-2 py-2">
@@ -106,6 +110,16 @@
 				{#if repo.paused}<StatusBadge tone="warn" label="paused" />{/if}
 				{#if repo.runChecks}<StatusBadge tone="neutral" label="checks" />{/if}
 				{#if repo.autoPost}<StatusBadge tone="neutral" label="auto-post" />{/if}
+				<form method="POST" action="?/pause" use:enhance class="ml-auto">
+					<input type="hidden" name="repo" value={repo.name} />
+					<input type="hidden" name="paused" value={repo.paused ? 'false' : 'true'} />
+					<button
+						type="submit"
+						class="rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+					>
+						{repo.paused ? 'Resume polling' : 'Pause polling'}
+					</button>
+				</form>
 			</li>
 		{/each}
 	</ul>

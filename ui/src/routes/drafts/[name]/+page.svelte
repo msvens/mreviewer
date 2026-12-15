@@ -3,10 +3,12 @@
 	import Section from '$lib/components/layout/Section.svelte';
 	import StatusBadge from '$lib/components/overview/StatusBadge.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import Markdown from '$lib/components/ui/Markdown.svelte';
 
 	let { data, form } = $props();
 
 	let editing = $state(false);
+	let source = $state(false);
 	let posting = $state(false);
 	// Drafts contain text from PRs (untrusted): always shown as text, never as HTML.
 	const pre = 'overflow-x-auto rounded bg-gray-50 p-4 text-sm whitespace-pre-wrap dark:bg-gray-900';
@@ -64,13 +66,20 @@
 			</div>
 		</form>
 	{:else}
-		<pre class={pre}>{data.draft.text}</pre>
-		{#if !data.draft.posted}
-			<div class="mt-2 flex gap-2">
+		{#if source}
+			<pre class={pre}>{data.draft.text}</pre>
+		{:else}
+			<Markdown source={data.draft.text} />
+		{/if}
+		<div class="mt-2 flex gap-2">
+			<Button variant="text" onclick={() => (source = !source)}>
+				{source ? 'Rendered' : 'Source'}
+			</Button>
+			{#if !data.draft.posted}
 				<Button variant="outlined" onclick={() => (editing = true)}>Edit</Button>
 				<Button variant="outlined" href="?preview=1">Preview on GitHub</Button>
-			</div>
-		{/if}
+			{/if}
+		</div>
 	{/if}
 </Section>
 
@@ -92,10 +101,14 @@
 				The PR has new commits; comments go on the reviewed commit.
 			</p>
 		{/if}
-		<pre class={pre}>{data.preview.body}</pre>
+		<div class="rounded border border-gray-200 p-4 dark:border-gray-700">
+			<Markdown source={data.preview.body} />
+		</div>
 		{#each data.preview.comments as c, i (i)}
 			<h3 class="mt-4 mb-1 text-sm font-medium">Inline: {c.where}</h3>
-			<pre class={pre}>{c.body}</pre>
+			<div class="rounded border border-gray-200 p-4 dark:border-gray-700">
+				<Markdown source={c.body} />
+			</div>
 		{/each}
 		{#each data.preview.bodyOnly as b, i (i)}
 			<p class="mt-2 text-sm text-gray-500 dark:text-gray-400">Body only: {b}</p>
@@ -122,6 +135,6 @@
 
 {#if data.draft.notes}
 	<Section title="Reviewer's notes">
-		<pre class={pre}>{data.draft.notes}</pre>
+		<Markdown source={data.draft.notes} />
 	</Section>
 {/if}

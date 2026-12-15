@@ -5,12 +5,15 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
  *
  * 1. name a loopback host (127.0.0.1 or localhost) in Host, so a DNS-rebinding page whose name
  *    resolves to 127.0.0.1 is refused;
- * 2. carry this launch's token: the URL `mreviewer ui` prints has `?token=…`, which is swapped for
- *    an httpOnly, SameSite=Strict cookie, so other sites' pages cannot send it along;
+ * 2. carry the instance's token (state/ui-token): the link `mreviewer ui link` prints has
+ *    `?token=…`, which is swapped for a year-long httpOnly, SameSite=Strict cookie, so other
+ *    sites' pages cannot send it along;
  * 3. if they change anything (not GET/HEAD), come from this origin (Origin header).
  */
 
 export const TOKEN_COOKIE = 'mreviewer_ui';
+/** One year: the token persists across restarts (state/ui-token). */
+export const COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
 const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** A fresh launch token: 32 random bytes, URL-safe. */

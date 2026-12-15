@@ -1,9 +1,9 @@
 import type { Handle } from '@sveltejs/kit';
-import { checkRequest, newToken, TOKEN_COOKIE } from '$lib/server/security';
+import { checkRequest, COOKIE_MAX_AGE, newToken, TOKEN_COOKIE } from '$lib/server/security';
 
-// `mreviewer ui` passes a fresh token per launch, and so does the dev-token plugin in
-// vite.config.ts for `vite dev`. Without one (vite preview), make one and print it, so the
-// server is never open without a token.
+// `mreviewer ui` and the dev-token plugin in vite.config.ts pass the instance's persistent token
+// (state/ui-token). Without one (vite preview), make one and print it, so the server is never
+// open without a token.
 const token = process.env.MREVIEWER_UI_TOKEN || newToken();
 if (!process.env.MREVIEWER_UI_TOKEN) {
 	console.log(`mreviewer UI token for this dev server: open /?token=${token}`);
@@ -24,11 +24,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 	if ('setCookie' in verdict) {
 		// Set on this Response directly (event.cookies only reaches responses from resolve()).
 		// Not Secure: plain http on loopback, where the browser would drop a Secure cookie.
+		// A year: the token persists in state/ui-token, so one sign-in per browser is enough.
 		return new Response(null, {
 			status: 303,
 			headers: {
 				location: verdict.redirect,
-				'set-cookie': `${TOKEN_COOKIE}=${verdict.setCookie}; Path=/; HttpOnly; SameSite=Strict`
+				'set-cookie': `${TOKEN_COOKIE}=${verdict.setCookie}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${COOKIE_MAX_AGE}`
 			}
 		});
 	}

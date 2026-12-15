@@ -35,17 +35,20 @@ export interface LaunchAgentSpec {
 	/** Absolute path of node, and of the CLI entry point. */
 	node: string;
 	cli: string;
+	/** CLI arguments, e.g. ['poll']. */
+	args: string[];
 	/** $MREVIEWER_HOME for the job. */
 	instanceRoot: string;
 	path: string;
-	intervalSeconds: number;
+	/** Run every N seconds (and at login), or keep running and restart when it exits. */
+	schedule: { intervalSeconds: number } | { keepAlive: true };
 	logPath: string;
 }
 
 const escapeXml = (s: string) =>
 	s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** The LaunchAgent plist: run `mreviewer poll` at login and every interval, logging to a file. */
+/** A LaunchAgent plist that runs `mreviewer <args>` at login, then on its schedule, logging to a file. */
 export function buildLaunchAgent(spec: LaunchAgentSpec): string {
 	const str = (s: string) => `<string>${escapeXml(s)}</string>`;
 	return `<?xml version="1.0" encoding="UTF-8"?>
@@ -58,7 +61,7 @@ export function buildLaunchAgent(spec: LaunchAgentSpec): string {
 	<array>
 		${str(spec.node)}
 		${str(spec.cli)}
-		${str('poll')}
+		${spec.args.map(str).join('\n\t\t')}
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -67,8 +70,11 @@ export function buildLaunchAgent(spec: LaunchAgentSpec): string {
 		<key>PATH</key>
 		${str(spec.path)}
 	</dict>
-	<key>StartInterval</key>
-	<integer>${spec.intervalSeconds}</integer>
+	${
+		'keepAlive' in spec.schedule
+			? '<key>KeepAlive</key>\n\t<true/>'
+			: `<key>StartInterval</key>\n\t<integer>${spec.schedule.intervalSeconds}</integer>`
+	}
 	<key>RunAtLoad</key>
 	<true/>
 	<key>ProcessType</key>
@@ -159,9 +165,10 @@ export async function installScheduler(opts: SchedulerOptions = {}): Promise<Ins
 		label: LAUNCHD_LABEL,
 		node,
 		cli: CLI_MAIN,
+		args: ['poll'],
 		instanceRoot: r.paths.root,
 		path,
-		intervalSeconds: Math.round(config.poll_interval_minutes * 60),
+		schedule: { intervalSeconds: Math.round(config.poll_interval_minutes * 60) },
 		logPath: r.logPath
 	});
 

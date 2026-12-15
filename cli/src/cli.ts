@@ -1,5 +1,5 @@
 import { createInterface } from 'node:readline/promises';
-import { DEFAULT_UI_PORT, startUi, type UiOptions } from './ui.ts';
+import { DEFAULT_UI_PORT, startUi, type UiOptions, uiLink } from './ui.ts';
 import { parseArgs } from 'node:util';
 import {
 	approveProposal,
@@ -16,6 +16,11 @@ import {
 	instancePaths,
 	type InstallResult,
 	installScheduler,
+	installUiService,
+	rotateUiToken,
+	type UiServiceStatus,
+	uiServiceStatus,
+	uninstallUiService,
 	listProposals,
 	SchedulerError,
 	type SchedulerStatus,
@@ -83,6 +88,11 @@ Commands:
   ui                               Start the local web UI on 127.0.0.1 and open it
       --port <n>                   Port (default ${DEFAULT_UI_PORT})
       --no-open                    Only print the link
+  ui install                       Keep the UI running at http://127.0.0.1:${DEFAULT_UI_PORT}/ (launchd)
+  ui uninstall                     Stop and remove the UI service
+  ui status                        Whether the UI service is loaded
+  ui link                          Print the sign-in link (open it once per browser)
+  ui rotate-token                  Replace the access token: every browser signs in again
 
   proposals                        List proposals in state/proposals/, newest first
   proposals show <id>              Show a proposal's notes and its diff against config/
@@ -108,6 +118,13 @@ export interface Deps {
 	pollOnce: (opts: PollOptions) => Promise<PollResult>;
 	queue: () => Promise<{ items: QueueItem[]; state: PollState; reviewed: Reviewed }>;
 	ui: (opts: UiOptions) => Promise<number>;
+	uiService: {
+		install: () => Promise<{ plistPath: string; logPath: string; url: string; replaced: boolean }>;
+		uninstall: () => Promise<{ removed: boolean; plistPath: string }>;
+		status: () => Promise<UiServiceStatus>;
+		link: () => Promise<string>;
+		rotate: () => Promise<void>;
+	};
 	scheduler: {
 		install: () => Promise<InstallResult>;
 		uninstall: () => Promise<{ removed: boolean; plistPath: string }>;
@@ -405,7 +422,60 @@ async function scheduler(args: string[], io: Io, deps: Deps): Promise<number> {
 	}
 }
 
+async function uiService(sub: string, io: Io, deps: Deps): Promise<number> {
+	try {
+		if (sub === 'install') {
+			const r = await deps.uiService.install();
+			io.out(`${r.replaced ? 'Reinstalled' : 'Installed'} ${r.plistPath} (log: ${r.logPath})`);
+			io.out(`Sign in once per browser: ${await deps.uiService.link()}`);
+			io.out(`Afterwards: ${r.url}`);
+			return 0;
+		}
+		if (sub === 'uninstall') {
+			const r = await deps.uiService.uninstall();
+			io.out(r.removed ? `Removed ${r.plistPath}` : 'Not installed.');
+			return 0;
+		}
+		if (sub === 'status') {
+			const s = await deps.uiService.status();
+			if (!s.installed) {
+				io.out('Not installed: mreviewer ui install');
+				return 0;
+			}
+			io.out(`installed: ${s.plistPath}`);
+			io.out(
+				`loaded:    ${s.loaded ? `yes (${s.state ?? '?'}) at ${s.url}` : 'NO: mreviewer ui install'}`
+			);
+			io.out(`log:       ${s.logPath}`);
+			for (const p of s.missingPrograms)
+				io.err(`missing: ${p} (moved or upgraded?): run mreviewer ui install again`);
+			return s.loaded && s.missingPrograms.length === 0 ? 0 : 2;
+		}
+		if (sub === 'link') {
+			io.out(await deps.uiService.link());
+			return 0;
+		}
+		await deps.uiService.rotate();
+		io.out(`New token. Sign in again: ${await deps.uiService.link()}`);
+		return 0;
+	} catch (err) {
+		const known = err instanceof SchedulerError;
+		io.err(known ? (err as Error).message : `ui ${sub} failed: ${(err as Error).stack ?? err}`);
+		return 2;
+	}
+}
+
+const UI_SUBCOMMANDS = ['install', 'uninstall', 'status', 'link', 'rotate-token'];
+
 async function ui(args: string[], io: Io, deps: Deps, signal?: AbortSignal): Promise<number> {
+	const [first, ...rest] = args;
+	if (first && !first.startsWith('-')) {
+		if (!UI_SUBCOMMANDS.includes(first) || rest.length > 0) {
+			io.err(`ui takes ${UI_SUBCOMMANDS.join(', ')} or no subcommand\n\n${USAGE}`);
+			return 1;
+		}
+		return uiService(first, io, deps);
+	}
 	let parsed;
 	try {
 		parsed = parseArgs({
@@ -587,6 +657,15 @@ export async function run(
 		pollOnce,
 		queue: instanceQueue,
 		ui: startUi,
+		uiService: {
+			install: () => installUiService(),
+			uninstall: () => uninstallUiService(),
+			status: () => uiServiceStatus(),
+			link: () => uiLink(),
+			rotate: async () => {
+				await rotateUiToken(instancePaths(resolveHome()));
+			}
+		},
 		scheduler: {
 			install: () => installScheduler(),
 			uninstall: () => uninstallScheduler(),

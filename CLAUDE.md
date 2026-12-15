@@ -191,18 +191,27 @@ LaunchAgent `~/Library/LaunchAgents/mreviewer.poll.plist`, used when config.yaml
 `core` on the server. Look and components follow mphotos-svelte (class-based dark mode set
 before first paint, sticky navbar, Button with explicit class maps); the server setup follows cv.
 
-- `pnpm ui:build`, then `mreviewer ui [--port 4319] [--no-open]` runs `ui/build` on 127.0.0.1
-  with a fresh per-launch token and opens `…/?token=…`. `pnpm --filter @mreviewer/ui dev` prints
-  its own token link.
+- Always on: `mreviewer ui install` adds the LaunchAgent `mreviewer.ui` (KeepAlive) running
+  `mreviewer ui --no-open --port 4319`, logging to `state/logs/ui.log`. `ui uninstall | status`.
+  Rebuild (`pnpm ui:build`) after pulling UI changes; launchd restarts it on `ui install`.
+- Foreground: `mreviewer ui [--port] [--no-open]`. Dev: `pnpm dev` on 4320 (4319 is the service),
+  printing its sign-in link.
+- Access token: one per instance, in `state/ui-token` (mode 600, `core/src/ui-token.ts`), shared
+  by the service, `mreviewer ui` and `pnpm dev`. `mreviewer ui link` prints the sign-in link;
+  the cookie lasts a year and is per host, so one sign-in covers every port.
+  `mreviewer ui rotate-token` signs every browser out. Tests never create it (the dev-token
+  plugin skips Vitest).
 - Security (`ui/src/lib/server/security.ts`, applied in `hooks.server.ts`): only loopback `Host`
   headers (no DNS rebinding); the URL token is swapped for an httpOnly, SameSite=Strict cookie
   and stripped from the address; anything but GET/HEAD needs the page's own `Origin`. Responses
   are `no-store` and not frameable.
-- Drafts, notes and proposal diffs contain text from PRs and from the agent: render them as text,
-  never with `{@html}`.
-- Pages: overview (scheduler, last poll, queue, failed heads, recent runs, repos), drafts (read,
-  edit while unposted, preview the GitHub review, post), proposals (notes, per-file diffs,
-  approve per file or all, reject). All writes go through core, except saving an edited draft,
-  which must still parse.
+- Drafts, notes and conventions contain text from PRs and from the agent. Render markdown only
+  through `Markdown.svelte` (`ui/src/lib/markdown.ts`): raw HTML shown as text, links only
+  http(s)/#anchors, images never loaded. Its single `{@html}` is the only one allowed.
+- Pages: overview (scheduler, last poll, queue, failed heads, recent runs, repos with pause and
+  resume), drafts (rendered or source, edit while unposted, preview the GitHub review, post),
+  proposals (notes, per-file diffs, approve per file or all, reject), conventions (the approved
+  files). All writes go through core (`setRepoPaused` edits config.yaml keeping comments), except
+  saving an edited draft, which must still parse.
 - Tests: `ui/` runs its own Vitest (jsdom for `*.svelte.test.ts`, node for the rest); the root
   `pnpm test` and `pnpm typecheck` (svelte-check) include it.

@@ -1,6 +1,7 @@
-import { listProposals } from '@mreviewer/core';
+import { fail } from '@sveltejs/kit';
+import { ConfigError, listProposals, setRepoPaused } from '@mreviewer/core';
 import { instance, listDrafts, overview } from '$lib/server/instance';
-import type { PageServerLoad } from './$types';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async () => {
 	const paths = instance();
@@ -12,4 +13,17 @@ export const load: PageServerLoad = async () => {
 			(p) => p.status === 'pending' || p.status === 'partly-approved'
 		).length
 	};
+};
+
+export const actions: Actions = {
+	pause: async ({ request }) => {
+		const form = await request.formData();
+		const repo = String(form.get('repo') ?? '');
+		try {
+			await setRepoPaused(instance(), repo, form.get('paused') === 'true');
+		} catch (err) {
+			if (err instanceof ConfigError) return fail(400, { error: err.message });
+			throw err;
+		}
+	}
 };

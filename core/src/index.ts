@@ -152,6 +152,7 @@ export {
 	toPrDetails
 } from './github.ts';
 export { type GitHubContext, writeGitHubContext } from './prefetch.ts';
+export { setRepoPaused } from './config-edit.ts';
 export { acquireRunLock, LockBusyError } from './lock.ts';
 export {
 	buildLaunchAgent,
@@ -168,6 +169,16 @@ export {
 	schedulerStatus,
 	uninstallScheduler
 } from './scheduler/launchd.ts';
+export {
+	installUiService,
+	UI_LABEL,
+	UI_PORT,
+	type UiServiceOptions,
+	type UiServiceStatus,
+	uiServiceStatus,
+	uninstallUiService
+} from './scheduler/ui-service.ts';
+export { rotateUiToken, uiToken, uiTokenFile } from './ui-token.ts';
 export { macosNotifier, type Notifier, notifierFor, silentNotifier } from './notify.ts';
 export {
 	inQuietHours,
