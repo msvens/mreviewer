@@ -1,4 +1,10 @@
-import { ClipboardDocumentCheck, DocumentText, Home, type IconSource } from 'svelte-hero-icons';
+import {
+	BookOpen,
+	ClipboardDocumentCheck,
+	DocumentText,
+	Home,
+	type IconSource
+} from 'svelte-hero-icons';
 
 export interface NavItem {
 	name: string;
@@ -9,7 +15,8 @@ export interface NavItem {
 export const navigation: NavItem[] = [
 	{ name: 'Overview', href: '/', icon: Home },
 	{ name: 'Drafts', href: '/drafts', icon: DocumentText },
-	{ name: 'Proposals', href: '/proposals', icon: ClipboardDocumentCheck }
+	{ name: 'Proposals', href: '/proposals', icon: ClipboardDocumentCheck },
+	{ name: 'Conventions', href: '/conventions', icon: BookOpen }
 ];
 
 /** Overview matches only `/`; every other item matches its href and anything below it. */

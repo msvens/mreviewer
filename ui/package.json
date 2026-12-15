@@ -11,7 +11,8 @@
 		"test": "vitest run"
 	},
 	"dependencies": {
-		"@mreviewer/core": "workspace:*"
+		"@mreviewer/core": "workspace:*",
+		"marked": "^18.4.0"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^5.5.8",

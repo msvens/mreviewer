@@ -4,6 +4,7 @@
 	import StatusBadge from '$lib/components/overview/StatusBadge.svelte';
 	import DiffView from '$lib/components/proposals/DiffView.svelte';
 	import Button from '$lib/components/ui/Button.svelte';
+	import Markdown from '$lib/components/ui/Markdown.svelte';
 
 	let { data, form } = $props();
 
@@ -71,7 +72,6 @@
 
 {#if data.notes}
 	<Section title="Agent's notes">
-		<pre
-			class="overflow-x-auto rounded bg-gray-50 p-4 text-sm whitespace-pre-wrap dark:bg-gray-900">{data.notes}</pre>
+		<Markdown source={data.notes} />
 	</Section>
 {/if}

@@ -71,9 +71,10 @@ describe('buildLaunchAgent', () => {
 		label: 'mreviewer.poll',
 		node: '/n/node',
 		cli: '/e/cli/src/main.ts',
+		args: ['poll'],
 		instanceRoot: '/Users/u/.mreviewer',
 		path: '/n:/usr/bin',
-		intervalSeconds: 900,
+		schedule: { intervalSeconds: 900 },
 		logPath: '/Users/u/.mreviewer/state/logs/poll.log'
 	});
 
@@ -92,12 +93,27 @@ describe('buildLaunchAgent', () => {
 				label: 'l',
 				node: '/a&b/<n>',
 				cli: '/c',
+				args: ['poll'],
 				instanceRoot: '/i',
 				path: '/p',
-				intervalSeconds: 60,
+				schedule: { keepAlive: true },
 				logPath: '/l'
 			})
 		).toContain('<string>/a&amp;b/&lt;n&gt;</string>');
+		expect(
+			buildLaunchAgent({
+				label: 'l',
+				node: '/n',
+				cli: '/c',
+				args: ['ui', '--no-open'],
+				instanceRoot: '/i',
+				path: '/p',
+				schedule: { keepAlive: true },
+				logPath: '/l'
+			})
+		).toMatch(
+			/<string>ui<\/string>\s*<string>--no-open<\/string>[\s\S]*<key>KeepAlive<\/key>\s*<true\/>/
+		);
 	});
 
 	it.skipIf(process.platform !== 'darwin')('is a valid plist (plutil)', async () => {

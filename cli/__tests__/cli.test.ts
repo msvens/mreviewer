@@ -95,6 +95,13 @@ const noQueue: Deps['queue'] = async () => {
 const noUi: Deps['ui'] = async () => {
 	throw new Error('unexpected ui');
 };
+const noUiService: Deps['uiService'] = {
+	install: unexpected,
+	uninstall: unexpected,
+	status: unexpected,
+	link: unexpected,
+	rotate: unexpected
+};
 const noScheduler: Deps['scheduler'] = {
 	install: unexpected,
 	uninstall: unexpected,
@@ -161,6 +168,7 @@ describe('mreviewer CLI', () => {
 			queue: noQueue,
 			scheduler: noScheduler,
 			ui: noUi,
+			uiService: noUiService,
 			proposals: noProposals
 		});
 		expect(code).toBe(0);
@@ -184,6 +192,7 @@ describe('mreviewer CLI', () => {
 			queue: noQueue,
 			scheduler: noScheduler,
 			ui: noUi,
+			uiService: noUiService,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -203,6 +212,7 @@ describe('mreviewer CLI', () => {
 			queue: noQueue,
 			scheduler: noScheduler,
 			ui: noUi,
+			uiService: noUiService,
 			proposals: noProposals
 		});
 		expect(code).toBe(2);
@@ -230,6 +240,7 @@ describe('mreviewer post', () => {
 				queue: noQueue,
 				scheduler: noScheduler,
 				ui: noUi,
+				uiService: noUiService,
 				proposals: noProposals,
 				postDraft: async (input: string, opts: Parameters<Deps['postDraft']>[1]) => {
 					calls.push([input, opts]);
@@ -371,6 +382,7 @@ describe('mreviewer bootstrap', () => {
 		queue: noQueue,
 		scheduler: noScheduler,
 		ui: noUi,
+		uiService: noUiService,
 		proposals: noProposals
 	});
 
@@ -467,6 +479,7 @@ describe('mreviewer bootstrap --stack', () => {
 		queue: noQueue,
 		scheduler: noScheduler,
 		ui: noUi,
+		uiService: noUiService,
 		proposals: noProposals
 	});
 
@@ -552,6 +565,7 @@ describe('mreviewer proposals', () => {
 		queue: noQueue,
 		scheduler: noScheduler,
 		ui: noUi,
+		uiService: noUiService,
 		proposals: { ...noProposals, ...overrides }
 	});
 
@@ -655,6 +669,7 @@ describe('mreviewer poll and queue', () => {
 		queue: noQueue,
 		scheduler: noScheduler,
 		ui: noUi,
+		uiService: noUiService,
 		proposals: noProposals,
 		...over
 	});
@@ -747,6 +762,7 @@ describe('mreviewer scheduler', () => {
 		queue: noQueue,
 		scheduler: { ...noScheduler, ...scheduler },
 		ui: noUi,
+		uiService: noUiService,
 		proposals: noProposals
 	});
 
@@ -822,6 +838,7 @@ describe('mreviewer ui', () => {
 		queue: noQueue,
 		scheduler: noScheduler,
 		ui,
+		uiService: noUiService,
 		proposals: noProposals
 	});
 
@@ -851,5 +868,60 @@ describe('mreviewer ui', () => {
 		);
 		expect(code).toBe(2);
 		expect(c.err).toEqual(['The UI is not built yet. Run: pnpm ui:build']);
+	});
+});
+
+describe('mreviewer ui service', () => {
+	const deps = (uiService: Partial<Deps['uiService']>): Deps => ({
+		reviewPr: noReview,
+		postDraft: noPost,
+		gatherBootstrap: noGather,
+		runBootstrap: noRun,
+		pollOnce: noPoll,
+		queue: noQueue,
+		scheduler: noScheduler,
+		ui: noUi,
+		uiService: { ...noUiService, ...uiService },
+		proposals: noProposals
+	});
+
+	it('installs the service and prints the one-time sign-in link', async () => {
+		const c = capture();
+		const code = await run(
+			['ui', 'install'],
+			c.io,
+			deps({
+				install: async () => ({
+					plistPath: '/L/mreviewer.ui.plist',
+					logPath: '/log',
+					url: 'http://127.0.0.1:4319/',
+					replaced: false
+				}),
+				link: async () => 'http://127.0.0.1:4319/?token=T'
+			})
+		);
+		expect(code).toBe(0);
+		expect(c.out).toEqual([
+			'Installed /L/mreviewer.ui.plist (log: /log)',
+			'Sign in once per browser: http://127.0.0.1:4319/?token=T',
+			'Afterwards: http://127.0.0.1:4319/'
+		]);
+	});
+
+	it('prints the link, rotates the token, and rejects unknown subcommands', async () => {
+		const c = capture();
+		let rotated = false;
+		const d = deps({
+			link: async () => 'L',
+			rotate: async () => {
+				rotated = true;
+			}
+		});
+		await run(['ui', 'link'], c.io, d);
+		await run(['ui', 'rotate-token'], c.io, d);
+		expect(rotated).toBe(true);
+		expect(c.out).toEqual(['L', 'New token. Sign in again: L']);
+		expect(await run(['ui', 'restart'], capture().io, d)).toBe(1);
+		expect(await run(['ui', 'link', 'x'], capture().io, d)).toBe(1);
 	});
 });

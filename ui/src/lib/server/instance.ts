@@ -100,6 +100,33 @@ export async function saveDraft(name: string, text: string, paths = instance()):
 	await rename(tmp, path);
 }
 
+export interface ConventionsFile {
+	/** Relative to config/, e.g. conventions/go.md or feedback-rules.md. */
+	path: string;
+	text: string;
+}
+
+/** The approved rules reviews get: general and per-stack conventions, then feedback rules. */
+export async function listConventions(paths = instance()): Promise<ConventionsFile[]> {
+	const out: ConventionsFile[] = [];
+	if (existsSync(paths.config.conventions)) {
+		const names = (await readdir(paths.config.conventions))
+			.filter((n) => n.endsWith('.md') && n.toLowerCase() !== 'readme.md')
+			.sort((a, b) => (a === 'general.md' ? -1 : b === 'general.md' ? 1 : a.localeCompare(b)));
+		for (const n of names)
+			out.push({
+				path: `conventions/${n}`,
+				text: await readFile(join(paths.config.conventions, n), 'utf8')
+			});
+	}
+	if (existsSync(paths.config.feedbackRules))
+		out.push({
+			path: 'feedback-rules.md',
+			text: await readFile(paths.config.feedbackRules, 'utf8')
+		});
+	return out;
+}
+
 export interface RunRecord {
 	runId: string;
 	kind: 'review' | 'bootstrap';

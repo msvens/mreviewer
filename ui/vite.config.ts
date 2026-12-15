@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { instancePaths, resolveHome, UI_PORT, uiToken } from '@mreviewer/core';
 import tailwindcss from '@tailwindcss/vite';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
@@ -6,18 +6,24 @@ import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { svelteTesting } from '@testing-library/svelte/vite';
 
-const DEV_PORT = 4319;
+// One above the always-on UI service, so `pnpm dev` and the service can run side by side.
+const DEV_PORT = UI_PORT + 1;
 
 /**
- * `vite dev` gets an access token like `mreviewer ui` does: made here, before the server code
- * loads, and printed as a ready-to-click link next to Vite's own URL.
+ * `vite dev` uses the instance's persistent token like `mreviewer ui` does, set before the server
+ * code loads, and prints a ready-to-click link next to Vite's own URL. Cookies are per host, not
+ * per port, so a browser signed in to the service is signed in here too.
  */
 function devToken(): Plugin {
 	return {
 		name: 'mreviewer-dev-token',
 		apply: 'serve',
-		configureServer(server) {
-			const token = (process.env.MREVIEWER_UI_TOKEN ||= randomBytes(32).toString('base64url'));
+		async configureServer(server) {
+			// Vitest runs a Vite server too: tests never touch the real instance.
+			if (process.env.VITEST) return;
+			const token = (process.env.MREVIEWER_UI_TOKEN ||= await uiToken(
+				instancePaths(resolveHome())
+			));
 			server.httpServer?.once('listening', () =>
 				setTimeout(() =>
 					server.config.logger.info(`  ➜  mreviewer: http://127.0.0.1:${DEV_PORT}/?token=${token}`)
