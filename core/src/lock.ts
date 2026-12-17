@@ -14,7 +14,8 @@ export class LockBusyError extends Error {
 	}
 }
 
-function alive(pid: number): boolean {
+/** Whether a process exists (EPERM: it does, owned by someone else). */
+export function processAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
@@ -39,9 +40,25 @@ export async function acquireRunLock(path: string, label: string): Promise<() =>
 			if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
 			const holder = (await readFile(path, 'utf8').catch(() => '')).trim();
 			const pid = Number(holder.split(' ')[0]);
-			if (Number.isInteger(pid) && pid > 0 && alive(pid)) throw new LockBusyError(path, holder);
+			if (Number.isInteger(pid) && pid > 0 && processAlive(pid))
+				throw new LockBusyError(path, holder);
 			await rm(path, { force: true });
 		}
 	}
 	throw new LockBusyError(path, 'unknown');
+}
+
+export interface LockHolder {
+	pid: number;
+	startedAt: string;
+	label: string;
+}
+
+/** Who holds the run lock, if a live process does. */
+export async function runLockHolder(path: string): Promise<LockHolder | undefined> {
+	const holder = (await readFile(path, 'utf8').catch(() => '')).trim();
+	const [pidText = '', startedAt = '', ...label] = holder.split(' ');
+	const pid = Number(pidText);
+	if (!Number.isInteger(pid) || pid <= 0 || !processAlive(pid)) return undefined;
+	return { pid, startedAt, label: label.join(' ') };
 }

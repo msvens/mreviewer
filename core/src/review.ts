@@ -26,6 +26,8 @@ export interface ReviewOptions {
 	paths?: InstancePaths;
 	/** Overrides review.model from config.yaml. */
 	model?: string;
+	/** Run id to use (the UI picks it so it can show the run live). Default: a new one. */
+	runId?: string;
 	/** Leave the worktree in place after the run (for debugging). */
 	keepWorktree?: boolean;
 	/** Test seams. */
@@ -203,7 +205,7 @@ export async function reviewPr(input: string, opts: ReviewOptions = {}): Promise
 		let outcome: RunOutcome;
 		let checks: ChecksSummary;
 		try {
-			const runId = newRunId();
+			const runId = opts.runId ?? newRunId();
 			const runDir = join(paths.state.run, runId);
 			const gh = await writeGitHubContext(join(runDir, 'github'), pr, github);
 			const checked = await runChecks({

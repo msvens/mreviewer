@@ -27,7 +27,19 @@
 			view on GitHub
 		</a>
 	{/if}
+	{#if data.ref}
+		<form method="POST" action="?/review" use:enhance class="ml-auto">
+			<input type="hidden" name="ref" value={data.ref} />
+			<Button type="submit" variant="outlined">Review again</Button>
+		</form>
+	{/if}
 </div>
+
+{#if form?.reviewError}
+	<p class="mb-4 rounded bg-red-50 p-3 text-sm dark:bg-red-900/30" role="alert">
+		{form.reviewError}
+	</p>
+{/if}
 
 {#if form?.postedUrl}
 	<p class="mb-4 rounded bg-green-50 p-3 text-sm dark:bg-green-900/30" role="status">

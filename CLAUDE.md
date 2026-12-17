@@ -208,10 +208,18 @@ before first paint, sticky navbar, Button with explicit class maps); the server 
 - Drafts, notes and conventions contain text from PRs and from the agent. Render markdown only
   through `Markdown.svelte` (`ui/src/lib/markdown.ts`): raw HTML shown as text, links only
   http(s)/#anchors, images never loaded. Its single `{@html}` is the only one allowed.
-- Pages: overview (scheduler, last poll, queue, failed heads, recent runs, repos with pause and
-  resume), drafts (rendered or source, edit while unposted, preview the GitHub review, post),
+- Review now (`core/src/runs.ts`): `startReview` runs `mreviewer review <ref> --run-id <id>` as a
+  detached process (it survives a UI restart), with its output in `state/run/<id>/cli.log` and
+  `launch.json` recording the pid. The run page polls `readRun`, which turns `stream.jsonl` into
+  text-only events from a byte offset. Stop sends SIGTERM only while that pid holds the run lock.
+  `currentRun` shows any run in progress, including poll's.
+- Core is bundled into `ui/build/`, so engine paths come from `findEngineRoot` (walks up to the
+  checkout), never from a fixed depth below the source file.
+- Pages: overview (running now, scheduler, last poll, queue with review now and retry, a
+  review-a-PR form, recent runs, repos with pause and resume), runs (list and live view with
+  stop), drafts (rendered or source, edit while unposted, preview the GitHub review, post),
   proposals (notes, per-file diffs, approve per file or all, reject), conventions (the approved
-  files). All writes go through core (`setRepoPaused` edits config.yaml keeping comments), except
-  saving an edited draft, which must still parse.
+  files). Drafts also offer "Review again". All writes go through core (`setRepoPaused` edits
+  config.yaml keeping comments), except saving an edited draft, which must still parse.
 - Tests: `ui/` runs its own Vitest (jsdom for `*.svelte.test.ts`, node for the rest); the root
   `pnpm test` and `pnpm typecheck` (svelte-check) include it.

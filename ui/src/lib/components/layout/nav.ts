@@ -1,6 +1,7 @@
 import {
 	BookOpen,
 	ClipboardDocumentCheck,
+	CommandLine,
 	DocumentText,
 	Home,
 	type IconSource
@@ -14,6 +15,7 @@ export interface NavItem {
 
 export const navigation: NavItem[] = [
 	{ name: 'Overview', href: '/', icon: Home },
+	{ name: 'Runs', href: '/runs', icon: CommandLine },
 	{ name: 'Drafts', href: '/drafts', icon: DocumentText },
 	{ name: 'Proposals', href: '/proposals', icon: ClipboardDocumentCheck },
 	{ name: 'Conventions', href: '/conventions', icon: BookOpen }

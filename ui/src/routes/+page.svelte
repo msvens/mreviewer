@@ -2,7 +2,9 @@
 	import { enhance } from '$app/forms';
 	import Section from '$lib/components/layout/Section.svelte';
 	import StatusBadge from '$lib/components/overview/StatusBadge.svelte';
-	import { duration, when } from '$lib/format';
+	import RunsTable from '$lib/components/runs/RunsTable.svelte';
+	import Button from '$lib/components/ui/Button.svelte';
+	import { when } from '$lib/format';
 
 	let { data, form } = $props();
 
@@ -19,6 +21,36 @@
 </script>
 
 <h1 class="mb-6 text-2xl font-light">Overview</h1>
+
+{#snippet reviewButton(ref: string, label: string)}
+	<form method="POST" action="?/review" use:enhance>
+		<input type="hidden" name="ref" value={ref} />
+		<button
+			type="submit"
+			disabled={!!data.current}
+			class="rounded px-2 py-1 text-xs text-blue-600 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-blue-400 dark:hover:bg-blue-900/30"
+		>
+			{label}
+		</button>
+	</form>
+{/snippet}
+
+{#if data.current}
+	<div
+		class="mb-6 flex flex-wrap items-center gap-3 rounded border border-yellow-300 bg-yellow-50 p-3 text-sm dark:border-yellow-700 dark:bg-yellow-900/20"
+	>
+		<StatusBadge tone="warn" label="running" />
+		<span>{data.current.label} since {when(data.current.startedAt)}</span>
+		{#if data.current.runId}
+			<a
+				href="/runs/{data.current.runId}"
+				class="ml-auto text-blue-600 hover:underline dark:text-blue-400"
+			>
+				Follow live
+			</a>
+		{/if}
+	</div>
+{/if}
 
 <Section title="Status">
 	<div class="flex flex-wrap items-center gap-3 text-sm">
@@ -56,46 +88,46 @@
 					{#if item.attempts > 0}
 						<StatusBadge tone="warn" label="retry {item.attempts + 1}: {item.lastError}" />
 					{/if}
+					<span class="ml-auto">{@render reviewButton(item.ref, 'Review now')}</span>
 				</li>
 			{/each}
 		</ul>
 	{/if}
 	{#each failed as [ref, entry] (ref)}
-		<p class="mt-2 text-sm">
+		<div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
 			<StatusBadge tone="error" label="failed" />
-			{ref}
-			{entry.headSha.slice(0, 7)}: {entry.error} (retry with <code>mreviewer review {ref}</code>)
-		</p>
+			<span>{ref} {entry.headSha.slice(0, 7)}: {entry.error}</span>
+			<span class="ml-auto">{@render reviewButton(ref, 'Retry')}</span>
+		</div>
 	{/each}
+	<form method="POST" action="?/review" use:enhance class="mt-4 flex flex-wrap gap-2">
+		<input
+			name="ref"
+			required
+			value={form?.ref ?? ''}
+			placeholder="owner/repo#N or PR URL"
+			aria-label="PR to review"
+			class="min-w-64 flex-1 rounded border border-gray-300 bg-white px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900"
+		/>
+		<Button type="submit" variant="outlined" color="primary" disabled={!!data.current}>
+			Review now
+		</Button>
+	</form>
+	{#if form?.reviewError}
+		<p class="mt-2 rounded bg-red-50 p-3 text-sm dark:bg-red-900/30" role="alert">
+			{form.reviewError}
+		</p>
+	{/if}
 </Section>
 
 <Section title="Recent runs">
-	{#if data.runs.length === 0}
-		<p class="text-sm text-gray-500 dark:text-gray-400">No runs yet.</p>
-	{:else}
-		<table class="w-full text-left text-sm">
-			<thead class="text-gray-500 dark:text-gray-400">
-				<tr>
-					<th class="py-1 font-normal">Started</th><th class="font-normal">Run</th><th
-						class="font-normal"
-					>
-						Result
-					</th><th class="font-normal">Turns</th><th class="font-normal">Time</th>
-				</tr>
-			</thead>
-			<tbody class="divide-y divide-gray-200 dark:divide-gray-700">
-				{#each data.runs as run (run.runId)}
-					<tr>
-						<td class="py-1.5 whitespace-nowrap">{when(run.at)}</td>
-						<td>{run.label}</td>
-						<td><StatusBadge tone={run.ok ? 'ok' : 'error'} label={run.detail} /></td>
-						<td>{run.numTurns ?? ''}</td>
-						<td>{duration(run.durationMs)}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	{/if}
+	<RunsTable runs={data.runs} />
+	<a
+		href="/runs"
+		class="mt-2 inline-block text-sm text-blue-600 hover:underline dark:text-blue-400"
+	>
+		All runs
+	</a>
 </Section>
 
 <Section title="Repos">

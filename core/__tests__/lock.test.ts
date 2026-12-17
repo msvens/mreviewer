@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { acquireRunLock, LockBusyError } from '../src/lock.ts';
+import { acquireRunLock, LockBusyError, runLockHolder } from '../src/lock.ts';
 
 let dir: string;
 let lock: string;
@@ -28,5 +28,16 @@ describe('acquireRunLock', () => {
 		await writeFile(lock, '2147483646 2026-01-01T00:00:00Z a/b#1\n');
 		const release = await acquireRunLock(lock, 'a/b#2');
 		await release();
+	});
+});
+
+describe('runLockHolder', () => {
+	it('reads a live holder and ignores a dead one or no lock', async () => {
+		expect(await runLockHolder(lock)).toBeUndefined();
+		const release = await acquireRunLock(lock, 'a/b#1');
+		expect(await runLockHolder(lock)).toMatchObject({ pid: process.pid, label: 'a/b#1' });
+		await release();
+		await writeFile(lock, '2147483646 2026-01-01T00:00:00Z a/b#1\n');
+		expect(await runLockHolder(lock)).toBeUndefined();
 	});
 });

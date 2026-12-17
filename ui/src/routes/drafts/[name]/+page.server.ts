@@ -1,20 +1,23 @@
 import { error, fail } from '@sveltejs/kit';
-import { DraftError, PostError, postDraft } from '@mreviewer/core';
+import { DraftError, parseDraft, PostError, postDraft } from '@mreviewer/core';
 import { instance, isDraftName, readDraft, saveDraft } from '$lib/server/instance';
+import { reviewNow } from '$lib/server/runs';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ params, url }) => {
 	if (!isDraftName(params.name)) error(404, 'No such draft');
 	const draft = await readDraft(params.name);
 	if (!draft) error(404, 'No such draft');
+	const ref = prRef(draft.text, draft.name);
 	// Preview only on request: it asks GitHub for the PR's head and diff.
-	if (draft.posted || url.searchParams.get('preview') !== '1') return { draft };
+	if (draft.posted || url.searchParams.get('preview') !== '1') return { draft, ref };
 	const allowStale = url.searchParams.get('stale') === '1';
 	try {
 		const out = await postDraft(draft.path, { paths: instance(), allowStale });
 		const { review, draft: parsed, currentHeadSha } = out.prepared;
 		return {
 			draft,
+			ref,
 			preview: {
 				body: review.payload.body,
 				comments: review.payload.comments.map((c) => ({
@@ -33,12 +36,23 @@ export const load: PageServerLoad = async ({ params, url }) => {
 		};
 	} catch (err) {
 		if (err instanceof PostError || err instanceof DraftError)
-			return { draft, previewError: err.message };
+			return { draft, ref, previewError: err.message };
 		throw err;
 	}
 };
 
+/** The PR a draft reviews, for "Review again"; undefined if the draft does not parse. */
+function prRef(text: string, name: string): string | undefined {
+	try {
+		const { ref } = parseDraft(text, name);
+		return `${ref.owner}/${ref.repo}#${ref.number}`;
+	} catch {
+		return undefined;
+	}
+}
+
 export const actions: Actions = {
+	review: ({ request }) => reviewNow(request),
 	save: async ({ params, request }) => {
 		const text = String((await request.formData()).get('text') ?? '');
 		try {

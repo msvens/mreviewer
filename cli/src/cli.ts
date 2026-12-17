@@ -14,6 +14,7 @@ import {
 	type GatherResult,
 	gatherBootstrap,
 	instancePaths,
+	isRunId,
 	type InstallResult,
 	installScheduler,
 	installUiService,
@@ -60,6 +61,7 @@ Commands:
   review <owner/repo#N | PR URL>   Review a PR and write a draft to state/drafts/
       --model <id>                 Override review.model from config.yaml
       --keep-worktree              Leave the PR worktree in place (debugging)
+      --run-id <id>                Use this run id (the UI sets it to follow the run live)
 
   post <draft | owner/repo#N>      Show a draft as a GitHub review, then post it after you confirm
                                    (owner/repo#N: that PR's newest draft)
@@ -698,7 +700,11 @@ export async function run(
 		parsed = parseArgs({
 			args: rest,
 			allowPositionals: true,
-			options: { model: { type: 'string' }, 'keep-worktree': { type: 'boolean' } }
+			options: {
+				model: { type: 'string' },
+				'keep-worktree': { type: 'boolean' },
+				'run-id': { type: 'string' }
+			}
 		});
 	} catch (err) {
 		io.err(`${(err as Error).message}\n\n${USAGE}`);
@@ -709,12 +715,18 @@ export async function run(
 		io.err(`review takes exactly one PR reference\n\n${USAGE}`);
 		return 1;
 	}
+	const runId = parsed.values['run-id'];
+	if (runId !== undefined && !isRunId(runId)) {
+		io.err(`Not a run id: ${runId}`);
+		return 1;
+	}
 
 	try {
 		const result = await deps.reviewPr(ref, {
 			...(signal && { signal }),
 			...(parsed.values.model && { model: parsed.values.model }),
-			...(parsed.values['keep-worktree'] && { keepWorktree: true })
+			...(parsed.values['keep-worktree'] && { keepWorktree: true }),
+			...(runId && { runId })
 		});
 		for (const line of summarize(result)) io.out(line);
 		const o = result.outcome;

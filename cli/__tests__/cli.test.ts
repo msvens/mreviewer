@@ -181,6 +181,37 @@ describe('mreviewer CLI', () => {
 		);
 	});
 
+	it('passes a valid --run-id through and refuses anything else', async () => {
+		const deps = {
+			postDraft: noPost,
+			gatherBootstrap: noGather,
+			runBootstrap: noRun,
+			pollOnce: noPoll,
+			queue: noQueue,
+			scheduler: noScheduler,
+			ui: noUi,
+			uiService: noUiService,
+			proposals: noProposals
+		};
+		let opts: ReviewOptions | undefined;
+		const id = '2026-12-15T10-00-00-000Z-0123abcd';
+		expect(
+			await run(['review', 'a/b#1', '--run-id', id], capture().io, {
+				...deps,
+				reviewPr: async (_ref, o) => {
+					opts = o;
+					return result();
+				}
+			})
+		).toBe(0);
+		expect(opts).toEqual({ runId: id });
+		const c = capture();
+		expect(
+			await run(['review', 'a/b#1', '--run-id', '../../etc'], c.io, { ...deps, reviewPr: noReview })
+		).toBe(1);
+		expect(c.err.join('\n')).toContain('Not a run id');
+	});
+
 	it('exits non-zero and says why when no draft was written', async () => {
 		const c = capture();
 		const code = await run(['review', 'a/b#1'], c.io, {

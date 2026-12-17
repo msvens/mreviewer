@@ -153,7 +153,26 @@ export {
 } from './github.ts';
 export { type GitHubContext, writeGitHubContext } from './prefetch.ts';
 export { setRepoPaused } from './config-edit.ts';
-export { acquireRunLock, LockBusyError } from './lock.ts';
+export {
+	acquireRunLock,
+	LockBusyError,
+	type LockHolder,
+	processAlive,
+	runLockHolder
+} from './lock.ts';
+export {
+	currentRun,
+	isRunId,
+	readRun,
+	type RunEvent,
+	type RunLaunch,
+	type RunState,
+	type RunView,
+	runIdTime,
+	startReview,
+	stopRun,
+	summarizeEvent
+} from './runs.ts';
 export {
 	buildLaunchAgent,
 	CLI_MAIN,
