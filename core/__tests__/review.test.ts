@@ -275,6 +275,13 @@ describe('reviewPr', () => {
 		expect((await run('draft', { model: 'other-model' })).model).toBe('other-model');
 	});
 
+	it('uses the run id it is given, so the UI can follow the run', async () => {
+		const runId = '2026-12-15T10-00-00-000Z-0123abcd';
+		const r = await run('draft', { runId });
+		expect(r.outcome.runId).toBe(runId);
+		expect(r.recordPath.endsWith(`${runId}.json`)).toBe(true);
+	});
+
 	it('refuses to run while another review holds the lock', async () => {
 		await mkdir(paths.state.root, { recursive: true });
 		const release = await acquireRunLock(paths.state.runLock, 'other');
