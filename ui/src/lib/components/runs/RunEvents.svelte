@@ -5,10 +5,13 @@
 
 	/** A run's activity. Everything here comes from the agent or the PR: text only, or Markdown. */
 	let { events }: { events: RunEvent[] } = $props();
+	/** Tool calls the permission settings refused: marked on the call instead of a separate line. */
+	let denied = $derived(new Set(events.flatMap((e) => (e.kind === 'denied' ? [e.id] : []))));
+	let shown = $derived(events.filter((e) => e.kind !== 'denied'));
 </script>
 
 <ol class="space-y-1.5 text-sm">
-	{#each events as event, i (i)}
+	{#each shown as event, i (i)}
 		<li
 			class={'sub' in event && event.sub
 				? 'ml-6 border-l border-gray-200 pl-3 dark:border-gray-700'
@@ -28,6 +31,14 @@
 						{event.name}
 					</span>
 					<span class="min-w-0 break-words text-gray-700 dark:text-gray-300">{event.summary}</span>
+					{#if denied.has(event.id)}
+						<span
+							class="shrink-0 self-start rounded bg-red-100 px-1.5 text-xs font-medium text-red-800 dark:bg-red-900/40 dark:text-red-300"
+							title="Refused by the agent's permission settings (agent/permissions.json)"
+						>
+							denied
+						</span>
+					{/if}
 				</div>
 				{#if event.detail}
 					<pre
