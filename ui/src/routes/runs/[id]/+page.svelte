@@ -49,6 +49,7 @@
 
 	let result = $derived(events.findLast((e) => e.kind === 'result'));
 	let toolCalls = $derived(events.filter((e) => e.kind === 'tool').length);
+	let deniedCalls = $derived(events.filter((e) => e.kind === 'denied').length);
 </script>
 
 <div class="mb-6 flex flex-wrap items-center gap-3">
@@ -78,7 +79,8 @@
 		<dd>{when(run.startedAt)}</dd>
 		<dt class="text-gray-500 dark:text-gray-400">Activity</dt>
 		<dd>
-			{toolCalls} tool call(s){#if result}
+			{toolCalls} tool call(s){#if deniedCalls}
+				· <span class="text-red-700 dark:text-red-300">{deniedCalls} denied</span>{/if}{#if result}
 				· {result.numTurns ?? '?'} turns · {duration(result.durationMs)}{/if}
 		</dd>
 		{#if run.draft}

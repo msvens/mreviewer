@@ -115,6 +115,8 @@ export type RunEvent =
 	| { kind: 'text'; text: string; sub: boolean }
 	| { kind: 'tool'; id: string; name: string; summary: string; detail?: string; sub: boolean }
 	| { kind: 'tool-error'; id: string; text: string; sub: boolean }
+	/** The permission layer refused the tool call `id` (by design; see agent/permissions.json). */
+	| { kind: 'denied'; id: string; sub: boolean }
 	| { kind: 'subagent'; id: string; description: string }
 	| {
 			kind: 'result';
@@ -168,7 +170,10 @@ export function summarizeEvent(line: string, worktreesDir?: string): RunEvent[] 
 	}
 	const tidy = (s: string) => {
 		const cut = worktreesDir
-			? s.replace(new RegExp(`${escapeRegExp(worktreesDir)}/[^/\\s]+/?`, 'g'), '')
+			? s
+					// <worktree>/src/a.ts → src/a.ts; the worktree itself (cd <worktree>) → .
+					.replace(new RegExp(`${escapeRegExp(worktreesDir)}/[^/\\s'"]+/`, 'g'), '')
+					.replace(new RegExp(`${escapeRegExp(worktreesDir)}/[^/\\s'"]+`, 'g'), '.')
 			: s;
 		return clip(cut, 400);
 	};
@@ -227,16 +232,17 @@ export function summarizeEvent(line: string, worktreesDir?: string): RunEvent[] 
 		if (e.type === 'user' && block.type === 'tool_result' && block.is_error === true) {
 			const content = block.content;
 			const text = typeof content === 'string' ? content : JSON.stringify(content);
-			out.push({
-				kind: 'tool-error',
-				id: str(block.tool_use_id) ?? '',
-				text: clip(text, 300),
-				sub
-			});
+			const id = str(block.tool_use_id) ?? '';
+			// Claude Code's refusal boilerplate says nothing the call itself doesn't: mark the call.
+			if (DENIED.test(text)) out.push({ kind: 'denied', id, sub });
+			else out.push({ kind: 'tool-error', id, text: clip(text, 300), sub });
 		}
 	}
 	return out;
 }
+
+/** Claude Code's tool results for calls the permission settings refused. */
+const DENIED = /^Permission to use \S+ has been denied|denied by your permission settings/;
 
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

@@ -132,7 +132,7 @@ describe('summarizeEvent', () => {
 								type: 'tool_use',
 								id: 't2',
 								name: 'Bash',
-								input: { command: 'git log', description: 'Show log' }
+								input: { command: `cd ${wt}/r-7-abc && git log`, description: 'Show log' }
 							}
 						]
 					}
@@ -142,7 +142,14 @@ describe('summarizeEvent', () => {
 		).toEqual([
 			{ kind: 'text', text: 'Looking at the diff.', sub: false },
 			{ kind: 'tool', id: 't1', name: 'Read', summary: 'src/a.ts', sub: false },
-			{ kind: 'tool', id: 't2', name: 'Bash', summary: 'Show log', detail: 'git log', sub: false }
+			{
+				kind: 'tool',
+				id: 't2',
+				name: 'Bash',
+				summary: 'Show log',
+				detail: 'cd . && git log',
+				sub: false
+			}
 		]);
 		expect(
 			summarizeEvent(
@@ -152,12 +159,30 @@ describe('summarizeEvent', () => {
 					message: {
 						content: [
 							{ type: 'tool_result', tool_use_id: 't3', content: 'fine' },
-							{ type: 'tool_result', tool_use_id: 't4', content: 'denied', is_error: true }
+							{ type: 'tool_result', tool_use_id: 't4', content: 'Exit code 1', is_error: true },
+							{
+								type: 'tool_result',
+								tool_use_id: 't5',
+								content:
+									'Permission to use Bash has been denied because Claude Code is running in …',
+								is_error: true
+							},
+							{
+								type: 'tool_result',
+								tool_use_id: 't6',
+								content:
+									'<tool_use_error>File is in a directory that is denied by your permission settings.',
+								is_error: true
+							}
 						]
 					}
 				})
 			)
-		).toEqual([{ kind: 'tool-error', id: 't4', text: 'denied', sub: true }]);
+		).toEqual([
+			{ kind: 'tool-error', id: 't4', text: 'Exit code 1', sub: true },
+			{ kind: 'denied', id: 't5', sub: true },
+			{ kind: 'denied', id: 't6', sub: true }
+		]);
 		expect(
 			summarizeEvent(
 				line({ type: 'system', subtype: 'task_started', tool_use_id: 'a1', description: 'Refute' })
