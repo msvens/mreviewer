@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { isMap, isSeq, parse, parseDocument, type YAMLMap } from 'yaml';
 import { z } from 'zod';
 import { parseConfig, type ProposedRepo, proposedRepoSchema } from './config.ts';
+import { carryDecisions } from './conventions-md.ts';
 import type { InstancePaths } from './home.ts';
 
 const execFileAsync = promisify(execFile);
@@ -202,7 +203,9 @@ async function plannedContent(
 	}
 	const target = join(paths.config.root, file.path);
 	const current = existsSync(target) ? await readFile(target, 'utf8') : undefined;
-	return { target, current, next: proposed };
+	// The user's decided conflicts survive any proposal, also one made before they decided.
+	const next = file.path.startsWith('conventions/') ? carryDecisions(current, proposed) : proposed;
+	return { target, current, next };
 }
 
 /** Unified diff of two texts (via diff -u), labelled with config/-relative names. */

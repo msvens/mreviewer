@@ -1,5 +1,11 @@
 import { fail } from '@sveltejs/kit';
-import { ConfigError, currentRun, listProposals, setRepoPaused } from '@mreviewer/core';
+import {
+	ConfigError,
+	currentRun,
+	listConflicts,
+	listProposals,
+	setRepoPaused
+} from '@mreviewer/core';
 import { instance, listDrafts, overview } from '$lib/server/instance';
 import { reviewNow } from '$lib/server/runs';
 import type { Actions, PageServerLoad } from './$types';
@@ -11,6 +17,7 @@ export const load: PageServerLoad = async () => {
 		...(await overview(paths)),
 		current: await currentRun(paths),
 		draftsToPost: drafts.filter((d) => !d.posted && !d.error).length,
+		openConflicts: (await listConflicts(paths)).approved.length,
 		pendingProposals: (await listProposals(paths)).filter(
 			(p) => p.status === 'pending' || p.status === 'partly-approved'
 		).length

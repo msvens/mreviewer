@@ -248,3 +248,12 @@ export {
 	preparePrWorktree,
 	removePrWorktree
 } from './worktree.ts';
+export { listConflicts, resolveConflict } from './conflicts.ts';
+export {
+	applyDecision,
+	carryDecisions,
+	type Conflict,
+	ConflictError,
+	type Decision,
+	parseConflicts
+} from './conventions-md.ts';

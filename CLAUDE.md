@@ -148,6 +148,11 @@ that stack's repos only), then runs the `bootstrap` skill under the same run loc
 - The skill's file formats (conventions with Evidence / Agree / Confidence lines, `repos.yaml`
   keys) are what `proposals.ts` validates: keep `agent/skills/bootstrap/SKILL.md` step 5 and
   `proposedRepoSchema` in step.
+- Conflicts: where repos disagree, the skill lists both sides under "## Conflicts (decide)"; reviews
+  flag neither side. The user resolves one in the UI (`core/src/conflicts.ts`, text handling in
+  `conventions-md.ts`) into a dated rule under "## Decided" (or "either is fine"). The skill keeps
+  "## Decided" verbatim, and approving a proposal carries over any decision it dropped and removes
+  conflicts already decided (`carryDecisions`), so an older proposal never undoes a decision.
 
 ## Poll and queue (phase 3, item A)
 
@@ -218,8 +223,8 @@ before first paint, sticky navbar, Button with explicit class maps); the server 
 - Pages: overview (running now, scheduler, last poll, queue with review now and retry, a
   review-a-PR form, recent runs, repos with pause and resume), runs (list and live view with
   stop), drafts (rendered or source, edit while unposted, preview the GitHub review, post),
-  proposals (notes, per-file diffs, approve per file or all, reject), conventions (the approved
-  files). Drafts also offer "Review again". All writes go through core (`setRepoPaused` edits
+  proposals (notes, per-file diffs, approve per file or all, reject), conventions (open
+  conflicts to decide, then the approved files). Drafts also offer "Review again". All writes go through core (`setRepoPaused` edits
   config.yaml keeping comments), except saving an edited draft, which must still parse.
 - Tests: `ui/` runs its own Vitest (jsdom for `*.svelte.test.ts`, node for the rest); the root
   `pnpm test` and `pnpm typecheck` (svelte-check) include it.
