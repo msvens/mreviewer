@@ -173,6 +173,21 @@ describe('show, approve and reject', () => {
 		await expect(rejectProposal(paths, 'p4')).rejects.toThrow(/already approved/);
 	});
 
+	it('keeps decided conflicts when a proposal made before the decision is approved', async () => {
+		const decided =
+			'# Go conventions\n\n- old rule\n\n## Decided\n\n- Wrap errors with %w.\n  Decided: 2026-12-17 (was a conflict: Errors)\n';
+		await writeFile(join(paths.config.conventions, 'go.md'), decided);
+		await propose('p7', {
+			'config/conventions/go.md':
+				'# Go conventions\n\n- new rule\n\n## Conflicts (decide)\n\n- Errors: a wraps, b does not.\n'
+		});
+		await approveProposal(paths, 'p7');
+		const text = await readFile(join(paths.config.conventions, 'go.md'), 'utf8');
+		expect(text).toContain('- new rule');
+		expect(text).toContain('- Wrap errors with %w.\n  Decided: 2026-12-17');
+		expect(text).not.toContain('## Conflicts');
+	});
+
 	it('applies nothing when config.yaml cannot take the merge', async () => {
 		await propose('p5', {
 			'config/conventions/go.md': '# Go\n\n- new rule\n',

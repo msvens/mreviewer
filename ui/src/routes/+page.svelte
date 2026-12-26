@@ -65,6 +65,11 @@
 		<a href="/proposals" class="text-blue-600 hover:underline dark:text-blue-400">
 			{data.pendingProposals} proposal(s) to decide
 		</a>
+		{#if data.openConflicts > 0}
+			<a href="/conventions" class="text-blue-600 hover:underline dark:text-blue-400">
+				{data.openConflicts} conflict(s) to decide
+			</a>
+		{/if}
 	</div>
 	{#if scheduler.tone !== 'ok' && data.scheduler === 'launchd'}
 		<p class="mt-2 text-sm text-gray-500 dark:text-gray-400">

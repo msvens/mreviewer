@@ -123,7 +123,9 @@ Write under `<Proposal directory>/config/`, mirroring the config directory:
 
 **`conventions/<stack>.md`**: the stack's rules. If `<Current config>/conventions/<stack>.md`
 exists, write a complete revised version: keep its rules unless your evidence contradicts them,
-and mark what you changed in `notes.md`.
+and mark what you changed in `notes.md`. Its "## Decided" section holds the user's resolutions of
+earlier conflicts: copy it unchanged, entries and `Decided:` lines verbatim, and never list a
+decided topic under "Conflicts" again, even if the repos still disagree.
 
 ```
 # <Stack> conventions
@@ -136,6 +138,10 @@ Distilled by mreviewer bootstrap on <Today> from <repos>. Approved rules guide r
 - <Rule, imperative and specific.>
   Evidence: <owner/repo>:<path>[:<line>] (<YYYY-MM-DD of the latest commit touching it>); <more>
   Agree: <k>/<n> repos · Confidence: high|medium|low
+
+## Decided
+
+<copied unchanged from the current file, if it has this section>
 
 ## Conflicts (decide)
 
